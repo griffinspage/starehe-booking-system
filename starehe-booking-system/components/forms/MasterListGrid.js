@@ -76,7 +76,7 @@ const GridTable = memo(function GridTable({ hotRef, data, hotColumns, colHeaders
  * Ref API: getRows(), addRow(count), clearColumn(key), countFilled()
  */
 const MasterListGrid = forwardRef(function MasterListGrid(
-  { initialRows, columns, onRequestRename, onRequestInsert, onRequestDelete, onOpenColumnManager },
+  { initialRows, columns, onRequestRename, onRequestInsert, onRequestDelete, onOpenColumnManager, gridRef },
   ref
 ) {
   const hotRef = useRef(null);
@@ -192,7 +192,8 @@ const MasterListGrid = forwardRef(function MasterListGrid(
     };
   }, []);
 
-  useImperativeHandle(ref, () => ({
+  // `gridRef` prop: refs aren't reliably forwarded through next/dynamic.
+  useImperativeHandle(gridRef || ref, () => ({
     getRows: readRows,
     countFilled() {
       const cols = columnsRef.current;

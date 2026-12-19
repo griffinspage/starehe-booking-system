@@ -1,19 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { LuLayoutDashboard, LuClipboardCheck, LuHistory, LuSignature, LuBellRing } from 'react-icons/lu';
 import PortalSidebar from '@/components/layout/PortalSidebar';
 import { ROLE_LABELS } from '@/utils/approvalStages';
 
 const POLL_MS = 60 * 1000;
+// Navigating between portal pages re-counts at most this often.
+const NAV_REFRESH_MS = 30 * 1000;
 
 export default function ApprovalSidebar({ stage, role, name }) {
   const [counts, setCounts] = useState({ pendingCount: 0, unreadCount: 0 });
   const pathname = usePathname();
   const base = `/approvals/${stage}`;
 
+  const lastRefresh = useRef(0);
+
   const refreshCounts = useCallback(async () => {
+    lastRefresh.current = Date.now();
     try {
       const res = await fetch('/api/approvals/dashboard?summary=1', { cache: 'no-store' });
       if (res.ok) setCounts(await res.json());
@@ -24,7 +29,7 @@ export default function ApprovalSidebar({ stage, role, name }) {
 
   // Refresh on navigation, on actions elsewhere in the portal, and periodically.
   useEffect(() => {
-    refreshCounts();
+    if (Date.now() - lastRefresh.current > NAV_REFRESH_MS) refreshCounts();
   }, [pathname, refreshCounts]);
 
   useEffect(() => {

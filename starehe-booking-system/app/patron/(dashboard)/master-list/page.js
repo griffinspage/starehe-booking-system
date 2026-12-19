@@ -11,7 +11,14 @@ import Card from '@/components/ui/Card';
 import Modal from '@/components/ui/Modal';
 import TimePicker from '@/components/ui/TimePicker';
 import BrandLoader from '@/components/brand/BrandLoader';
-import MasterListGrid from '@/components/forms/MasterListGrid';
+import dynamic from 'next/dynamic';
+
+// The spreadsheet library is large: load it separately so the rest of the
+// page (header, details form) appears straight away.
+const MasterListGrid = dynamic(() => import('@/components/forms/MasterListGrid'), {
+  ssr: false,
+  loading: () => <BrandLoader variant="inline" label="Loading the student list" />,
+});
 import ColumnManager from '@/components/forms/ColumnManager';
 import {
   MAX_COLUMNS,
@@ -164,7 +171,13 @@ function MasterListContent() {
   async function saveAll({ submit }) {
     if (!bookingId) return false;
 
-    const rows = gridRef.current?.getRows() || [];
+    // Never save while the spreadsheet is still loading — an empty read
+    // would otherwise replace the saved student list.
+    if (!gridRef.current) {
+      toast.error('The student list is still loading — please try again in a moment.');
+      return false;
+    }
+    const rows = gridRef.current.getRows();
     const { bad, labels } = findIncompleteRows(rows);
     if (bad.length > 0) {
       const list = bad.length > 6 ? `${bad.slice(0, 6).join(', ')} and ${bad.length - 6} more` : bad.join(', ');
@@ -294,7 +307,7 @@ function MasterListContent() {
 
       <Card className="mb-5 p-0">
         <MasterListGrid
-          ref={gridRef}
+          gridRef={gridRef}
           initialRows={initialRows}
           columns={columns}
           onRequestRename={requestRename}

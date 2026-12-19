@@ -100,7 +100,7 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const [{ data: profile }, { data: bookingRows }, { data: resources }, { data: patronRow }] = await Promise.all([
+  const [{ data: profile }, { data: bookingRows }, { data: resources }, { data: patronRow }, clubSuspension] = await Promise.all([
     supabase.from('users').select('full_name, club_name').eq('id', user.id).single(),
     supabase
       .from('bookings')
@@ -109,6 +109,7 @@ export default async function DashboardPage() {
       .order('created_at', { ascending: false }),
     supabase.from('resources').select('resource_type, status'),
     supabase.from('club_patrons').select('patron_name').eq('id', user.id).maybeSingle(),
+    ownClubSuspension(supabase, user.id),
   ]);
 
   const bookings = bookingRows || [];
@@ -130,7 +131,6 @@ export default async function DashboardPage() {
     requisitions = r.data || [];
     bookingSuspensions = s.data || [];
   }
-  const clubSuspension = await ownClubSuspension(supabase, user.id);
   const suspendedReason = new Map(bookingSuspensions.map((s) => [s.booking_id, s.reason]));
 
   const today = todayInNairobi();

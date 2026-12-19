@@ -9,6 +9,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { REMEMBER_COOKIE, ALIVE_COOKIE } from '@/lib/rememberMe';
+import { ROLE_COOKIE, ROLE_TTL_MS, readRoleCookie, makeRoleCookie } from '@/lib/roleCookie';
 
 /** Returns the canonical landing dashboard for a given role. */
 function getDashboard(role) {
@@ -50,10 +51,13 @@ export async function middleware(request) {
     }
   );
 
-  // Refresh the session — keeps auth cookies alive
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Refresh the session (keeps auth cookies alive) and verify it.
+  // getClaims() checks the token's signature locally instead of calling
+  // Supabase Auth over the network on every request (see lib/supabase/fastAuth.js).
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const user = claimsData?.claims?.sub
+    ? { id: claimsData.claims.sub, session: claimsData.claims.session_id || '' }
+    : null;
 
   const pathname = request.nextUrl.pathname;
 
@@ -97,14 +101,30 @@ export async function middleware(request) {
     return NextResponse.redirect(url);
   }
 
-  // ── Fetch role for all protected routes ───────────────────────────────────
-  const { data: profile } = await supabase
-    .from('users')
-    .select('role')
-    .eq('id', user.id)
-    .single();
+  // API routes check the caller's role themselves (live, from the database),
+  // so middleware only needs to know the user is signed in.
+  if (pathname.startsWith('/api/')) {
+    return response;
+  }
 
-  const role = profile?.role;
+  // ── Role for page routing: signed 5-minute cookie, else the database ──────
+  // Bound to this login session: signing in again always re-reads the role.
+  const roleOwner = `${user.id}:${user.session}`;
+  let role = await readRoleCookie(request.cookies.get(ROLE_COOKIE)?.value, roleOwner);
+  if (!role) {
+    const { data: profile } = await supabase.from('users').select('role').eq('id', user.id).single();
+    role = profile?.role;
+    const value = await makeRoleCookie(roleOwner, role);
+    if (value) {
+      response.cookies.set(ROLE_COOKIE, value, {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: request.nextUrl.protocol === 'https:',
+        maxAge: Math.floor(ROLE_TTL_MS / 1000),
+      });
+    }
+  }
 
   // ── Admin pages ───────────────────────────────────────────────────────────
   if (pathname.startsWith('/admin') && role !== 'admin') {
@@ -138,7 +158,7 @@ export async function middleware(request) {
 
     // /approvals/review/* is accessible by any approver role or admin (read-only)
     if (pathname.startsWith('/approvals/review')) {
-      const approverRoles = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'admin'];
+      const approverRoles = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'admin'];
       if (!approverRoles.includes(role)) {
         return NextResponse.redirect(new URL(getDashboard(role), request.url));
       }
