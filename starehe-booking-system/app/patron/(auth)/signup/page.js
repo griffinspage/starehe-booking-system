@@ -8,6 +8,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import toast from 'react-hot-toast';
 import { LuMailCheck } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
+import PasswordInput from '@/components/ui/PasswordInput';
+import PasswordStrength from '@/components/auth/PasswordStrength';
+import RememberMe, { saveRememberPref } from '@/components/auth/RememberMe';
+import { applyRememberMe } from '@/lib/rememberMe';
 import Button from '@/components/ui/Button';
 import AuthShell from '@/components/auth/AuthShell';
 import { createClient } from '@/lib/supabase/client';
@@ -20,10 +24,14 @@ export default function SignupPage() {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(patronSignupSchema) });
+  } = useForm({ resolver: zodResolver(patronSignupSchema), defaultValues: { remember: true } });
 
-  async function onSubmit({ clubName, email, password }) {
+  const [password, email, clubName] = watch(['password', 'email', 'clubName']);
+
+  async function onSubmit({ clubName, email, password, remember }) {
+    saveRememberPref(remember);
     setSubmitting(true);
     const supabase = createClient();
 
@@ -41,6 +49,7 @@ export default function SignupPage() {
 
       // Email confirmation off → already signed in; on → ask them to confirm.
       if (data.session) {
+        applyRememberMe(remember);
         toast.success('Account created. Welcome!');
         router.push('/patron/dashboard');
         router.refresh();
@@ -97,26 +106,26 @@ export default function SignupPage() {
           error={errors.email?.message}
           {...register('email')}
         />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
+        <div>
+          <PasswordInput
             id="password"
-            type="password"
             label="Password"
-            placeholder="8+ characters"
+            placeholder="Password"
             autoComplete="new-password"
             error={errors.password?.message}
             {...register('password')}
           />
-          <Input
-            id="confirmPassword"
-            type="password"
-            label="Confirm"
-            placeholder="Repeat password"
-            autoComplete="new-password"
-            error={errors.confirmPassword?.message}
-            {...register('confirmPassword')}
-          />
+          <PasswordStrength password={password} context={{ email, clubName }} />
         </div>
+        <PasswordInput
+          id="confirmPassword"
+          label="Confirm password"
+          placeholder="Confirm password"
+          autoComplete="new-password"
+          error={errors.confirmPassword?.message}
+          {...register('confirmPassword')}
+        />
+        <RememberMe hint="Stay signed in on this device. Untick on shared computers." {...register('remember')} />
 
         <Button type="submit" className="w-full py-3" loading={submitting}>
           Create account

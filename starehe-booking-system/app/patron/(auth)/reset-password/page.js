@@ -3,38 +3,44 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { LuLockKeyhole } from 'react-icons/lu';
-import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
+import PasswordInput from '@/components/ui/PasswordInput';
+import PasswordStrength from '@/components/auth/PasswordStrength';
+import AuthShell from '@/components/auth/AuthShell';
+import BrandLoader from '@/components/brand/BrandLoader';
 import { createClient } from '@/lib/supabase/client';
+import { passwordProblem } from '@/utils/passwordPolicy';
 
 // Reached only via the link in the password-reset email. Supabase's client
-// library automatically exchanges the token in the URL for a temporary
-// recovery session — by the time this component mounts, supabase.auth
-// already has a valid session for the account being reset.
+// library exchanges the token in the URL for a temporary recovery session —
+// by the time this component mounts, supabase.auth has a session for the
+// account being reset.
 
 export default function ResetPasswordPage() {
   const router = useRouter();
   const [sessionReady, setSessionReady] = useState(false);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
 
-    // Fires once Supabase has parsed the recovery token from the URL and
-    // established a session for it.
-    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         setSessionReady(true);
+        setEmail(session?.user?.email || '');
       }
     });
 
-    // Fallback: if a session already exists by the time this mounts (e.g. on
-    // a fast reload), don't leave the user stuck waiting for the event.
+    // Fallback: a session may already exist (e.g. on a fast reload).
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) setSessionReady(true);
+      if (data.session) {
+        setSessionReady(true);
+        setEmail(data.session.user?.email || '');
+      }
     });
 
     return () => listener.subscription.unsubscribe();
@@ -43,14 +49,12 @@ export default function ResetPasswordPage() {
   async function handleSubmit(e) {
     e.preventDefault();
 
-    if (password.length < 8) {
-      toast.error('Password must be at least 8 characters.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      toast.error('Passwords do not match.');
-      return;
-    }
+    const next = {};
+    const problem = passwordProblem(password, { email });
+    if (problem) next.password = problem;
+    if (password !== confirmPassword) next.confirmPassword = 'Passwords do not match.';
+    setErrors(next);
+    if (Object.keys(next).length) return;
 
     setSubmitting(true);
     const supabase = createClient();
@@ -62,8 +66,8 @@ export default function ResetPasswordPage() {
         return;
       }
 
-      toast.success('Password updated. Please log in.');
-      await supabase.auth.signOut();
+      toast.success('Password updated. Please sign in.');
+      await supabase.auth.signOut({ scope: 'local' });
       router.push('/patron/login');
     } catch (err) {
       console.error(err);
@@ -74,45 +78,37 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface-muted px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy-50 text-navy-600">
-            <LuLockKeyhole className="h-5 w-5" />
-          </div>
+    <AuthShell title="Set a new password" subtitle="Choose a strong password you haven't used before." showTeacherLink={false}>
+      {!sessionReady ? (
+        <BrandLoader variant="inline" label="Verifying your reset link" />
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
-            <h1 className="font-display text-xl font-semibold text-navy-700">Set a New Password</h1>
-            <p className="text-xs text-ink-faint">Choose a new password for your account.</p>
-          </div>
-        </div>
-
-        {!sessionReady ? (
-          <div className="card p-6 text-center text-sm text-ink-muted">
-            Verifying your reset link…
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="card space-y-5 p-6">
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
-              label="New Password"
-              placeholder="At least 8 characters"
+              label="New password"
+              placeholder="Password"
+              autoComplete="new-password"
               value={password}
+              error={errors.password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <Input
-              id="confirmPassword"
-              type="password"
-              label="Confirm New Password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-            />
-            <Button type="submit" className="w-full" loading={submitting}>
-              Update Password
-            </Button>
-          </form>
-        )}
-      </div>
-    </div>
+            <PasswordStrength password={password} context={{ email }} />
+          </div>
+          <PasswordInput
+            id="confirmPassword"
+            label="Confirm new password"
+            placeholder="Confirm password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            error={errors.confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+          />
+          <Button type="submit" className="w-full py-3" loading={submitting}>
+            Update password
+          </Button>
+        </form>
+      )}
+    </AuthShell>
   );
 }

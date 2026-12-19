@@ -6,6 +6,9 @@ import toast from 'react-hot-toast';
 import { LuUserRound, LuCamera, LuLock } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
+import PasswordInput from '@/components/ui/PasswordInput';
+import PasswordStrength from '@/components/auth/PasswordStrength';
+import { passwordProblem } from '@/utils/passwordPolicy';
 import Button from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
 import BrandLoader from '@/components/brand/BrandLoader';
@@ -127,8 +130,9 @@ if (uploadError) throw uploadError;
   }
 
   async function changePassword() {
-    if (newPassword.length < 8) {
-      toast.error('Password must be at least 8 characters.');
+    const problem = passwordProblem(newPassword, { email, name: patronName, clubName });
+    if (problem) {
+      toast.error(problem);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -205,18 +209,22 @@ if (uploadError) throw uploadError;
           <LuLock className="h-4 w-4 text-navy-600" />
           <h2 className="text-sm font-semibold text-ink">Change Password</h2>
         </div>
-        <Input
-          id="newPassword"
-          type="password"
-          label="New Password"
-          placeholder="At least 8 characters"
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-        />
-        <Input
+        <div>
+          <PasswordInput
+            id="newPassword"
+            label="New Password"
+            placeholder="Password"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+          />
+          <PasswordStrength password={newPassword} context={{ email, name: patronName, clubName }} />
+        </div>
+        <PasswordInput
           id="confirmPassword"
-          type="password"
           label="Confirm New Password"
+          placeholder="Confirm password"
+          autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
         />

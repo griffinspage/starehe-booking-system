@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LuUsers, LuUserPlus, LuTrash2 } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
+import { generateStrongPassword } from '@/utils/passwordPolicy';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -22,16 +23,22 @@ const ROLE_OPTIONS = [
 
 const ROLE_LABELS = Object.fromEntries(ROLE_OPTIONS.map((r) => [r.value, r.label]));
 
+// Random temporary password that always meets utils/passwordPolicy.js
 function generatePassword() {
-  // Simple readable temp password: e.g. "Starehe-7f2k9c"
-  return `Starehe-${Math.random().toString(36).slice(2, 8)}`;
+  return generateStrongPassword(14);
 }
 
 export default function ManageUsersPage() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ email: '', fullName: '', role: 'sm1', password: generatePassword() });
+  const [form, setForm] = useState({ email: '', fullName: '', role: 'sm1', password: '' });
+
+  // Generated in the browser only (random values must not differ between
+  // the server render and hydration).
+  useEffect(() => {
+    setForm((f) => (f.password ? f : { ...f, password: generatePassword() }));
+  }, []);
   const [lastCreated, setLastCreated] = useState(null);
 
   useEffect(() => {

@@ -7,6 +7,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import toast from 'react-hot-toast';
 import Input from '@/components/ui/Input';
+import PasswordInput from '@/components/ui/PasswordInput';
+import RememberMe, { readRememberPref, saveRememberPref } from '@/components/auth/RememberMe';
+import { applyRememberMe } from '@/lib/rememberMe';
 import Button from '@/components/ui/Button';
 import AuthShell from '@/components/auth/AuthShell';
 import BrandLoader from '@/components/brand/BrandLoader';
@@ -40,16 +43,19 @@ function LoginForm() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(patronLoginSchema) });
+  } = useForm({ resolver: zodResolver(patronLoginSchema), defaultValues: { remember: true } });
 
-  // Sign out any existing session so the form always starts fresh
+  // Sign out any existing session on this browser so the form always starts
+  // fresh ('local' leaves the user's other devices signed in).
   useEffect(() => {
+    setValue('remember', readRememberPref());
     const supabase = createClient();
-    supabase.auth.signOut().finally(() => setReady(true));
-  }, []);
+    supabase.auth.signOut({ scope: 'local' }).finally(() => setReady(true));
+  }, [setValue]);
 
-  async function onSubmit({ email, password }) {
+  async function onSubmit({ email, password, remember }) {
     setSubmitting(true);
     const supabase = createClient();
 
@@ -60,6 +66,9 @@ function LoginForm() {
       setSubmitting(false);
       return;
     }
+
+    applyRememberMe(remember);
+    saveRememberPref(remember);
 
     const { data: profile } = await supabase.from('users').select('role').eq('id', authData.user.id).single();
 
@@ -86,16 +95,16 @@ function LoginForm() {
         />
 
         <div>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             label="Password"
-            placeholder="••••••••"
+            placeholder="Password"
             autoComplete="current-password"
             error={errors.password?.message}
             {...register('password')}
           />
-          <div className="mt-2 flex justify-end">
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <RememberMe {...register('remember')} />
             <Link href="/patron/forgot-password" className="text-xs font-semibold text-brand hover:underline">
               Forgot password?
             </Link>

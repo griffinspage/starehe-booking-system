@@ -2,6 +2,7 @@
 // Central Zod (JavaScript, no TS) schemas used by React Hook Form across the app.
 
 import { z } from 'zod';
+import { passwordProblem } from '@/utils/passwordPolicy';
 
 export const teacherBookingSchema = z.object({
   teacherName: z.string().min(2, 'Enter the teacher\'s full name'),
@@ -19,19 +20,25 @@ export const teacherBookingSchema = z.object({
 
 export const patronSignupSchema = z
   .object({
-    clubName: z.string().min(2, 'Enter the club name'),
-    email: z.string().email('Enter a valid email address'),
-    password: z.string().min(8, 'Password must be at least 8 characters'),
-    confirmPassword: z.string().min(8, 'Confirm your password'),
+    clubName: z.string().trim().min(2, 'Enter the club name'),
+    email: z.string().trim().email('Enter a valid email address'),
+    password: z.string().min(1, 'Choose a password'),
+    confirmPassword: z.string().min(1, 'Confirm your password'),
+    remember: z.boolean().optional(),
   })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
+  .superRefine((data, ctx) => {
+    // Must meet every rule in utils/passwordPolicy.js (not just a length)
+    const problem = passwordProblem(data.password, { email: data.email, clubName: data.clubName });
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ['password'] });
+    if (data.password !== data.confirmPassword) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Passwords do not match', path: ['confirmPassword'] });
+    }
   });
 
 export const patronLoginSchema = z.object({
-  email: z.string().email('Enter a valid email address'),
+  email: z.string().trim().email('Enter a valid email address'),
   password: z.string().min(1, 'Enter your password'),
+  remember: z.boolean().optional(),
 });
 
 export const bookResourceSchema = z.object({

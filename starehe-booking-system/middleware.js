@@ -8,6 +8,7 @@
 
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { REMEMBER_COOKIE, ALIVE_COOKIE } from '@/lib/rememberMe';
 
 /** Returns the canonical landing dashboard for a given role. */
 function getDashboard(role) {
@@ -66,6 +67,23 @@ export async function middleware(request) {
     // Teacher bookings need no account (page + its API route)
     pathname.startsWith('/teacher-booking') ||
     pathname.startsWith('/api/bookings/teacher');
+
+  // ── "Remember me" not ticked + browser was closed → end the session ──────
+  // (lib/rememberMe.js sets these cookies at sign-in)
+  if (user && request.cookies.get(REMEMBER_COOKIE)?.value === '0' && !request.cookies.get(ALIVE_COOKIE)) {
+    await supabase.auth.signOut({ scope: 'local' }); // this browser only
+    const cleared = response.cookies.getAll();
+    let out = response;
+    if (!isPublic) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/patron/login';
+      url.search = '';
+      out = NextResponse.redirect(url);
+      cleared.forEach((c) => out.cookies.set(c));
+    }
+    out.cookies.set(REMEMBER_COOKIE, '', { path: '/', maxAge: 0 });
+    return out;
+  }
 
   if (isPublic) {
     return response;

@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { passwordProblem } from '@/utils/passwordPolicy';
 
 const VALID_ROLES = ['club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'admin'];
 
@@ -50,8 +51,9 @@ export async function POST(request) {
   if (!VALID_ROLES.includes(role)) {
     return NextResponse.json({ error: 'Invalid role.' }, { status: 400 });
   }
-  if (password.length < 8) {
-    return NextResponse.json({ error: 'Password must be at least 8 characters.' }, { status: 400 });
+  const weak = passwordProblem(password, { email, name: fullName });
+  if (weak) {
+    return NextResponse.json({ error: weak }, { status: 400 });
   }
 
   const admin = createAdminClient();
