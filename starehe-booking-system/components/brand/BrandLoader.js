@@ -47,13 +47,13 @@ export default function BrandLoader({ variant = 'page', label = 'Loading', slowA
       </div>
 
       {variant !== 'inline' && (
-        <p className="mt-5 font-display text-base font-semibold tracking-wide text-navy-900">
+        <p className="mt-5 font-display text-base font-semibold text-night">
           Starehe Booking Management System
         </p>
       )}
 
-      <div className="mt-4 h-1 w-40 overflow-hidden rounded-full bg-navy-100" aria-hidden="true">
-        <div className="loader-bar h-full w-1/3 rounded-full bg-gold-500" />
+      <div className="mt-4 h-1 w-40 overflow-hidden rounded-full bg-butter-200" aria-hidden="true">
+        <div className="loader-bar h-full w-1/3 rounded-full bg-ember" />
       </div>
 
       <p className="mt-3 text-xs font-medium text-ink-muted">{label}…</p>

@@ -17,7 +17,7 @@ const ACTION_OPTIONS = [
 
 const ACTION_STYLES = {
   issued: 'bg-navy-50 text-navy-600',
-  returned: 'bg-green-50 text-status-approved',
+  returned: 'bg-brand-50 text-status-approved',
   maintenance_flagged: 'bg-red-50 text-status-rejected',
   maintenance_cleared: 'bg-amber-50 text-status-pending',
 };

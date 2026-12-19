@@ -34,10 +34,10 @@ export default async function ApprovalsLayout({ children }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-surface-muted">
+    <div className="min-h-screen bg-surface-muted lg:flex">
       <ApprovalSidebar stage={stage} role={profile.role} name={profile.full_name} />
-      <main className="flex-1 overflow-x-hidden">
-        <div className="mx-auto max-w-6xl px-5 py-8 lg:px-8">{children}</div>
+      <main className="min-w-0 flex-1">
+        <div className="mx-auto max-w-6xl px-5 py-8 lg:px-10 lg:py-10">{children}</div>
       </main>
     </div>
   );

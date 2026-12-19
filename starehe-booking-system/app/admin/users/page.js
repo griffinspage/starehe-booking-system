@@ -175,7 +175,7 @@ export default function ManageUsersPage() {
         </form>
 
         {lastCreated && (
-          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm">
+          <div className="mt-4 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-sm">
             <p className="font-medium text-status-approved">Account ready — share these credentials securely:</p>
             <p className="mt-1 font-mono text-xs text-ink">
               {lastCreated.email} · {lastCreated.password} · {ROLE_LABELS[lastCreated.role]}

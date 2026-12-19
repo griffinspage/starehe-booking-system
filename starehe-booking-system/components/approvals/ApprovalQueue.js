@@ -420,7 +420,7 @@ export default function ApprovalQueue({ stage }) {
         <BrandLoader variant="inline" label="Loading your approval queue" />
       ) : items.length === 0 ? (
         <Card className="p-12 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-emerald-100 bg-emerald-50 text-emerald-600">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-brand-100 bg-brand-50 text-brand">
             <LuCheck className="h-6 w-6" />
           </div>
           <h3 className="font-display text-base font-bold text-navy-900">All caught up</h3>

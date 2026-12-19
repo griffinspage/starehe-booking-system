@@ -1,34 +1,63 @@
+import Link from 'next/link';
 import clsx from 'clsx';
+import { LuArrowUpRight } from 'react-icons/lu';
 
-export default function StatCard({ label, value, icon: Icon, tone = 'default' }) {
-  const toneClasses = {
-    default: 'bg-navy-50 text-navy-700 border-l-navy-600',
-    pending: 'bg-amber-50 text-amber-700 border-l-amber-500',
-    approved: 'bg-emerald-50 text-emerald-700 border-l-emerald-600',
-    rejected: 'bg-rose-50 text-rose-700 border-l-rose-600',
-  };
+const DOTS = {
+  default: null,
+  pending: 'bg-clay',
+  approved: 'bg-brand',
+  rejected: 'bg-ember',
+};
 
-  const iconClasses = {
-    default: 'bg-navy-100/80 text-navy-700',
-    pending: 'bg-amber-100/80 text-amber-800',
-    approved: 'bg-emerald-100/80 text-emerald-800',
-    rejected: 'bg-rose-100/80 text-rose-800',
-  };
+/**
+ * A single number with a label. Calm by design: white card, one small
+ * status dot, and an optional `featured` variant (solid brand blue) for the
+ * number that matters most on a page.
+ *
+ * Props: label, value, hint, icon, tone ('default'|'pending'|'approved'|'rejected'),
+ *        featured, href (makes the whole card a link)
+ */
+export default function StatCard({ label, value, hint, icon: Icon, tone = 'default', featured = false, href }) {
+  const dot = DOTS[tone];
 
-  return (
+  const body = (
     <div
       className={clsx(
-        'card flex items-center gap-4.5 border-l-4 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card-hover',
-        toneClasses[tone]
+        'group flex h-full min-h-[132px] flex-col justify-between rounded-card border p-5 transition-colors duration-200',
+        featured ? 'border-brand bg-brand text-white' : 'border-border bg-white text-ink',
+        href && !featured && 'hover:border-ink/20',
+        href && featured && 'hover:bg-brand-dark'
       )}
     >
-      <div className={clsx('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-bold shadow-sm', iconClasses[tone])}>
-        {Icon && <Icon className="h-5 w-5" />}
+      <div className="flex items-start justify-between gap-3">
+        <p className={clsx('flex items-center gap-2 text-[13px] font-medium', featured ? 'text-white/80' : 'text-ink-muted')}>
+          {dot && !featured && <span className={clsx('h-1.5 w-1.5 rounded-full', dot)} />}
+          {label}
+        </p>
+        {href ? (
+          <span
+            className={clsx(
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5',
+              featured ? 'border-white/30 text-white' : 'border-border text-ink-muted'
+            )}
+          >
+            <LuArrowUpRight className="h-3.5 w-3.5" />
+          </span>
+        ) : (
+          Icon && <Icon className={clsx('h-4 w-4 shrink-0', featured ? 'text-white/70' : 'text-ink-faint')} />
+        )}
       </div>
       <div>
-        <p className="text-2xl font-bold tracking-tight leading-none text-ink">{value}</p>
-        <p className="mt-1.5 text-xs font-medium text-ink-muted">{label}</p>
+        <p className="mt-4 font-display text-[34px] font-semibold leading-none tracking-tight">{value}</p>
+        {hint && <p className={clsx('mt-2 text-xs', featured ? 'text-white/70' : 'text-ink-faint')}>{hint}</p>}
       </div>
     </div>
+  );
+
+  if (!href) return body;
+  return (
+    <Link href={href} className="block h-full rounded-card focus-visible:outline-offset-4">
+      {body}
+    </Link>
   );
 }

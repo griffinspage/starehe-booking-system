@@ -4,18 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import {
-  LuClipboardCheck,
-  LuHourglass,
-  LuCircleCheck,
-  LuCircleX,
-  LuArrowRight,
-  LuCalendarDays,
-  LuTimer,
-  LuSignature,
-  LuSparkles,
-  LuChartColumn,
-} from 'react-icons/lu';
+import { LuCircleCheck, LuCircleX, LuArrowRight, LuSignature, LuTimer, LuChartColumn } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatCard from '@/components/ui/StatCard';
 import StatusBadge from '@/components/ui/StatusBadge';
@@ -49,17 +38,23 @@ function DecisionBadge({ decision }) {
   );
 }
 
-function Panel({ title, icon: Icon, action, children }) {
+function Panel({ title, action, children, className }) {
   return (
-    <Card className="p-0">
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-        <h2 className="flex items-center gap-2 font-body text-sm font-semibold text-ink">
-          <Icon className="h-4 w-4 text-navy-600" /> {title}
-        </h2>
+    <section className={clsx('rounded-card border border-border bg-white', className)}>
+      <header className="flex items-center justify-between gap-3 px-5 pb-2 pt-5">
+        <h2 className="font-display text-[15px] font-semibold text-night">{title}</h2>
         {action}
-      </div>
+      </header>
       <div>{children}</div>
-    </Card>
+    </section>
+  );
+}
+
+function PanelLink({ href, children }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:text-brand-dark">
+      {children} <LuArrowRight className="h-3.5 w-3.5" />
+    </Link>
   );
 }
 
@@ -97,102 +92,85 @@ export default function ApproverDashboard({ params }) {
 
   return (
     <div className="space-y-6">
-      {/* Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-700 p-6 text-white shadow-md">
-        <div className="absolute right-0 top-0 -mr-10 -mt-10 h-64 w-64 rounded-full bg-gold-500/10 blur-2xl" />
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gold-400">
-              <LuSparkles className="h-4 w-4" /> {ROLE_LABELS[role]}
-            </p>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white">{greeting()}</h1>
-            <p className="mt-1 text-xs text-slate-300">
-              {data.pendingCount === 0
-                ? 'Nothing is waiting for you right now.'
-                : `${data.pendingCount} club function${data.pendingCount === 1 ? ' is' : 's are'} waiting for your decision.`}
-            </p>
-          </div>
-          {data.pendingCount > 0 && (
-            <Link
-              href={`${base}/queue`}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gold-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-gold-600"
-            >
-              Review queue <LuArrowRight className="h-4 w-4" />
-            </Link>
-          )}
+      {/* Header */}
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow text-clay">{ROLE_LABELS[role]}</p>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-night">Dashboard</h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            {greeting()}.{' '}
+            {data.pendingCount === 0
+              ? 'Nothing is waiting for you right now.'
+              : `${data.pendingCount} club function${data.pendingCount === 1 ? ' is' : 's are'} waiting for your decision.`}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link href={`${base}/history`} className="btn-secondary">
+            History
+          </Link>
+          <Link href={`${base}/queue`} className="btn-primary">
+            Open queue <LuArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </div>
 
       {!hasSignature && (
         <Link
           href={`${base}/signature`}
-          className="flex items-center gap-3 rounded-card border border-gold-200 bg-gold-50 px-5 py-4 transition-colors hover:bg-gold-100/70"
+          className="group flex items-center gap-3 rounded-card border border-border bg-white px-5 py-4 transition-colors hover:border-clay/40"
         >
-          <LuSignature className="h-5 w-5 shrink-0 text-gold-700" />
-          <span className="flex-1 text-sm text-gold-900">
-            <span className="font-semibold">Save your signature</span> to approve requests with a single click.
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-butter text-clay">
+            <LuSignature className="h-4 w-4" />
           </span>
-          <LuArrowRight className="h-4 w-4 text-gold-700" />
+          <span className="flex-1 text-sm text-ink-muted">
+            <span className="font-semibold text-night">Save your signature</span> to approve requests with a single click.
+          </span>
+          <LuArrowRight className="h-4 w-4 text-ink-faint group-hover:text-clay" />
         </Link>
       )}
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Link href={`${base}/queue`} className="block rounded-card focus-visible:outline-offset-4">
-          <StatCard label="Awaiting your decision" value={data.pendingCount} icon={LuClipboardCheck} tone="pending" />
-        </Link>
-        <StatCard label="With earlier approvers" value={data.upstreamCount} icon={LuHourglass} />
-        <Link href={`${base}/history`} className="block rounded-card focus-visible:outline-offset-4">
-          <StatCard label="Approved by you" value={data.approvedCount} icon={LuCircleCheck} tone="approved" />
-        </Link>
-        <Link href={`${base}/history`} className="block rounded-card focus-visible:outline-offset-4">
-          <StatCard label="Rejected by you" value={data.rejectedCount} icon={LuCircleX} tone="rejected" />
-        </Link>
+      {/* Numbers at a glance */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          featured
+          label="Awaiting you"
+          value={data.pendingCount}
+          hint={data.pendingCount ? 'Ready for your signature' : 'All caught up'}
+          href={`${base}/queue`}
+        />
+        <StatCard
+          label="With earlier approvers"
+          value={data.upstreamCount}
+          tone="pending"
+          hint="Will reach you next"
+        />
+        <StatCard label="Approved by you" value={data.approvedCount} tone="approved" hint="All time" href={`${base}/history`} />
+        <StatCard label="Rejected by you" value={data.rejectedCount} tone="rejected" hint="All time" href={`${base}/history`} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Card className="flex items-center gap-4 p-5">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-navy-50 text-navy-700">
-            <LuChartColumn className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-2xl font-bold leading-none text-ink">{data.decidedThisMonth}</p>
-            <p className="mt-1.5 text-xs font-medium text-ink-muted">Decisions this month</p>
-          </div>
-        </Card>
-        <Card className="flex items-center gap-4 p-5">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-navy-50 text-navy-700">
-            <LuTimer className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-2xl font-bold leading-none text-ink">{formatHours(data.avgResponseHours)}</p>
-            <p className="mt-1.5 text-xs font-medium text-ink-muted">Average time to decide (recent)</p>
-          </div>
-        </Card>
+      <div className="flex flex-wrap gap-x-8 gap-y-2 rounded-card border border-border bg-white px-5 py-3.5 text-sm text-ink-muted">
+        <span className="flex items-center gap-2">
+          <LuChartColumn className="h-4 w-4 text-ink-faint" />
+          <span className="font-semibold text-night">{data.decidedThisMonth}</span> decisions this month
+        </span>
+        <span className="flex items-center gap-2">
+          <LuTimer className="h-4 w-4 text-ink-faint" />
+          <span className="font-semibold text-night">{formatHours(data.avgResponseHours)}</span> average time to decide
+        </span>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Awaiting you */}
-        <Panel
-          title="Awaiting your decision"
-          icon={LuClipboardCheck}
-          action={
-            data.pendingCount > 0 && (
-              <Link href={`${base}/queue`} className="text-xs font-semibold text-navy-600 hover:underline">
-                Open queue
-              </Link>
-            )
-          }
-        >
+        <Panel title="Awaiting your decision" action={data.pendingCount > 0 && <PanelLink href={`${base}/queue`}>Open queue</PanelLink>}>
           {data.pending.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-ink-faint">You&apos;re all caught up.</p>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-border-subtle pb-2">
               {data.pending.map((p) => {
                 const days = daysUntil(p.functionDate);
                 return (
                   <li key={p.approvalId}>
-                    <Link href={`${base}/queue`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-muted">
+                    <Link href={`${base}/queue`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-panel">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-ink">{p.clubName}</p>
                         <p className="truncate text-xs text-ink-muted">{p.functionName}</p>
@@ -212,24 +190,16 @@ export default function ApproverDashboard({ params }) {
         </Panel>
 
         {/* Recent decisions */}
-        <Panel
-          title="Your recent decisions"
-          icon={LuCircleCheck}
-          action={
-            <Link href={`${base}/history`} className="text-xs font-semibold text-navy-600 hover:underline">
-              Full history
-            </Link>
-          }
-        >
+        <Panel title="Your recent decisions" action={<PanelLink href={`${base}/history`}>Full history</PanelLink>}>
           {data.recent.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-ink-faint">No decisions yet.</p>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-border-subtle pb-2">
               {data.recent.map((r) => (
                 <li key={r.approvalId}>
                   <Link
                     href={`/approvals/review/${r.bookingId}`}
-                    className="flex items-center gap-3 px-5 py-3 hover:bg-surface-muted"
+                    className="flex items-center gap-3 px-5 py-3 hover:bg-surface-panel"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-ink">{r.clubName || r.functionName}</p>
@@ -247,16 +217,16 @@ export default function ApproverDashboard({ params }) {
       </div>
 
       {/* Upcoming */}
-      <Panel title="Upcoming functions you approved" icon={LuCalendarDays}>
+      <Panel title="Upcoming functions you approved">
         {data.upcoming.length === 0 ? (
           <p className="px-5 py-8 text-center text-sm text-ink-faint">No upcoming fully-approved functions.</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border-subtle pb-2">
             {data.upcoming.map((u) => (
               <li key={u.bookingId}>
                 <Link
                   href={`/approvals/review/${u.bookingId}`}
-                  className="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-surface-muted"
+                  className="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-surface-panel"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink">{u.functionName}</p>

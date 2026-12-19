@@ -1,9 +1,11 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { LuSchool, LuLogOut, LuClipboardCheck } from 'react-icons/lu';
+import { LuLogOut } from 'react-icons/lu';
 import { createClient } from '@/lib/supabase/client';
+import { Crest } from '@/components/layout/PortalSidebar';
 
+/** Slim header for admins opening a read-only approval review page. */
 export default function ApprovalTopBar() {
   const router = useRouter();
 
@@ -11,32 +13,24 @@ export default function ApprovalTopBar() {
     const supabase = createClient();
     await supabase.auth.signOut();
     router.push('/patron/login');
+    router.refresh();
   }
 
   return (
-    <header className="border-b border-navy-800 bg-navy-900 px-6 py-4 text-white shadow-sm">
+    <header className="bg-night px-6 py-3.5 text-white">
       <div className="mx-auto flex max-w-6xl items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 text-navy-950 shadow-md">
-            <LuSchool className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-base font-bold tracking-wide text-white">
-                Starehe SBMS
-              </span>
-              <span className="flex items-center gap-1 rounded bg-gold-400/10 px-2 py-0.5 text-[11px] font-semibold text-gold-400 border border-gold-400/20">
-                <LuClipboardCheck className="h-3 w-3" /> Approval Portal
-              </span>
-            </div>
+          <Crest size={34} />
+          <div className="leading-tight">
+            <p className="font-display text-[15px] font-semibold">Starehe SBMS</p>
+            <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-400">Approval review</p>
           </div>
         </div>
-
         <button
           onClick={handleLogout}
-          className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-navy-800 hover:text-rose-400"
+          className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-white/60 transition-colors hover:bg-ember/15 hover:text-ember-300"
         >
-          <LuLogOut className="h-4 w-4" /> Sign Out
+          <LuLogOut className="h-4 w-4" /> Sign out
         </button>
       </div>
     </header>

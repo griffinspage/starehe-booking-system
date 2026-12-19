@@ -17,11 +17,11 @@ import Button from '@/components/ui/Button';
 import BrandLoader from '@/components/brand/BrandLoader';
 
 const TYPE_META = {
-  booking_approved: { icon: LuCircleCheck, tone: 'text-status-approved bg-green-50' },
+  booking_approved: { icon: LuCircleCheck, tone: 'text-status-approved bg-brand-50' },
   booking_rejected: { icon: LuCircleX, tone: 'text-status-rejected bg-red-50' },
   pending_approval: { icon: LuClock, tone: 'text-status-pending bg-amber-50' },
   upcoming_event: { icon: LuCalendarDays, tone: 'text-navy-600 bg-navy-50' },
-  resource_returned: { icon: LuCircleCheck, tone: 'text-status-approved bg-green-50' },
+  resource_returned: { icon: LuCircleCheck, tone: 'text-status-approved bg-brand-50' },
   email_sent: { icon: LuMail, tone: 'text-navy-600 bg-navy-50' },
   approval_processing_failed: { icon: LuTriangleAlert, tone: 'text-amber-700 bg-amber-50' },
 };

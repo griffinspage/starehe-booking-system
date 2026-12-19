@@ -1,512 +1,369 @@
+import Link from 'next/link';
+import clsx from 'clsx';
 import {
-  LuClipboardList,
-  LuClock,
-  LuCircleCheck,
-  LuCircleX,
+  LuPlus,
+  LuArrowRight,
   LuProjector,
   LuBus,
   LuMonitor,
+  LuCircleAlert,
+  LuFileCheck,
   LuCalendarDays,
-  LuSparkles,
-  LuFileText,
-  LuMail,
-  LuCheck,
-  LuX,
 } from 'react-icons/lu';
 
 import { createClient } from '@/lib/supabase/server';
 import StatCard from '@/components/ui/StatCard';
-import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
 import DownloadApprovedPdf from '@/components/dashboard/DownloadApprovedPdf';
+import { APPROVAL_CHAIN, ROLE_LABELS } from '@/utils/approvalStages';
+import { formatDate } from '@/utils/time';
 
-const APPROVAL_STAGES = [
-  { role: 'sm1', label: 'SM1' },
-  { role: 'sm2', label: 'SM2' },
-  { role: 'sm3', label: 'SM3' },
-  { role: 'sm4', label: 'SM4' },
-  { role: 'welfare_head', label: 'Student Welfare' },
+export const dynamic = 'force-dynamic';
+
+const TZ = 'Africa/Nairobi';
+
+const RESOURCE_TYPES = [
+  { type: 'projector', label: 'Projectors', icon: LuProjector },
+  { type: 'bus', label: 'School buses', icon: LuBus },
+  { type: 'computer_lab', label: 'Computer labs', icon: LuMonitor },
 ];
+
+function todayInNairobi() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
+}
+
+function greeting() {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', hour12: false }).format(new Date()));
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function dayTile(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return { day: '–', month: '' };
+  return { day: d.getDate(), month: d.toLocaleDateString('en-GB', { month: 'short' }) };
+}
+
+function isSubmitted(req) {
+  return Boolean(req && (req.submitted_at || ['submitted', 'locked', 'approved'].includes(req.status)));
+}
+
+function Panel({ title, action, children, className }) {
+  return (
+    <section className={clsx('rounded-card border border-border bg-white', className)}>
+      <header className="flex items-center justify-between gap-3 px-5 pb-1 pt-5">
+        <h2 className="font-display text-[15px] font-semibold text-night">{title}</h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function PanelLink({ href, children }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:text-brand-dark">
+      {children} <LuArrowRight className="h-3.5 w-3.5" />
+    </Link>
+  );
+}
+
+/** Five-segment bar: blue = signed, clay = with this approver now, grey = still to come. */
+function ChainBar({ chain }) {
+  const currentIndex = chain.findIndex((c) => c.decision !== 'approved');
+  return (
+    <div className="flex gap-1" aria-hidden="true">
+      {chain.map((c, i) => (
+        <span
+          key={c.role}
+          className={clsx(
+            'h-1.5 flex-1 rounded-full',
+            c.decision === 'approved' && 'bg-brand',
+            c.decision === 'rejected' && 'bg-ember',
+            c.decision !== 'approved' && c.decision !== 'rejected' && (i === currentIndex ? 'bg-clay' : 'bg-border')
+          )}
+        />
+      ))}
+    </div>
+  );
+}
 
 export default async function DashboardPage() {
   const supabase = await createClient();
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) return null;
 
-  if (!user) {
-    return null;
-  }
+  const [{ data: profile }, { data: bookingRows }, { data: resources }] = await Promise.all([
+    supabase.from('users').select('full_name, club_name').eq('id', user.id).single(),
+    supabase
+      .from('bookings')
+      .select('id, booking_number, function_name, booking_date, venue, status, pdf_path, created_at')
+      .eq('club_patron_id', user.id)
+      .order('created_at', { ascending: false }),
+    supabase.from('resources').select('resource_type, status'),
+  ]);
 
-  // --------------------------------------------------
-  // Profile
-  // --------------------------------------------------
-  const { data: profile } = await supabase
-    .from('users')
-    .select('*')
-    .eq('id', user.id)
-    .single();
-
-  // --------------------------------------------------
-  // Bookings
-  // --------------------------------------------------
-  const { data: bookings } = await supabase
-    .from('bookings')
-    .select('*')
-    .eq('club_patron_id', user.id)
-    .order('created_at', { ascending: false });
-
-  const bookingRows = bookings || [];
-
-  // --------------------------------------------------
-  // Approvals
-  // --------------------------------------------------
-  const bookingIds = bookingRows.map((booking) => booking.id);
+  const bookings = bookingRows || [];
+  const ids = bookings.map((b) => b.id);
 
   let approvals = [];
-
-  if (bookingIds.length > 0) {
-    const { data: approvalRows } = await supabase
-      .from('approvals')
-      .select(
-        `
-          id,
-          booking_id,
-          approver_role,
-          sequence_order,
-          decision,
-          signature_id,
-          decided_at
-        `
-      )
-      .in('booking_id', bookingIds)
-      .order('sequence_order', { ascending: true });
-
-    approvals = approvalRows || [];
+  let masterLists = [];
+  let requisitions = [];
+  if (ids.length > 0) {
+    const [a, m, r] = await Promise.all([
+      supabase.from('approvals').select('booking_id, approver_role, decision, decided_at').in('booking_id', ids),
+      supabase.from('master_lists').select('booking_id, status').in('booking_id', ids),
+      supabase.from('requisitions').select('booking_id, status, submitted_at').in('booking_id', ids),
+    ]);
+    approvals = a.data || [];
+    masterLists = m.data || [];
+    requisitions = r.data || [];
   }
 
-  // --------------------------------------------------
-  // Email records
-  // --------------------------------------------------
-  let emailRows = [];
+  const today = todayInNairobi();
+  const byBooking = (rows) => Object.fromEntries(rows.map((row) => [row.booking_id, row]));
+  const mlByBooking = byBooking(masterLists);
+  const reqByBooking = byBooking(requisitions);
 
-  if (bookingIds.length > 0) {
-    const { data: emails } = await supabase
-      .from('emails')
-      .select(
-        `
-          id,
-          booking_id,
-          recipient_email,
-          subject,
-          status,
-          created_at
-        `
-      )
-      .in('booking_id', bookingIds)
-      .order('created_at', { ascending: false });
-
-    emailRows = emails || [];
+  function chainFor(bookingId) {
+    return APPROVAL_CHAIN.map((role) => {
+      const row = approvals.find((a) => a.booking_id === bookingId && a.approver_role === role);
+      return { role, decision: row?.decision || 'pending' };
+    });
   }
 
-  // --------------------------------------------------
-  // Statistics
-  // --------------------------------------------------
-  const counts = {
-    total: bookingRows.length,
-    pending: bookingRows.filter(
-      (b) => b.status === 'pending'
-    ).length,
-    approved: bookingRows.filter(
-      (b) => b.status === 'approved'
-    ).length,
-    rejected: bookingRows.filter(
-      (b) => b.status === 'rejected'
-    ).length,
-  };
+  const pending = bookings.filter((b) => b.status === 'pending');
+  const inApproval = pending
+    .filter((b) => isSubmitted(reqByBooking[b.id]))
+    .map((b) => {
+      const chain = chainFor(b.id);
+      const signed = chain.filter((c) => c.decision === 'approved').length;
+      const current = chain.find((c) => c.decision !== 'approved');
+      return { ...b, chain, signed, current };
+    });
 
-  // --------------------------------------------------
-  // Resource availability
-  // --------------------------------------------------
-  const { data: resources } = await supabase
-    .from('resources')
-    .select('resource_type, status');
+  // Drafts: booked, but the master list / requisition hasn't been sent yet.
+  const drafts = pending
+    .filter((b) => !isSubmitted(reqByBooking[b.id]))
+    .map((b) => {
+      const mlDone = ['submitted', 'locked', 'approved'].includes(mlByBooking[b.id]?.status);
+      return {
+        ...b,
+        nextLabel: mlDone ? 'Finish the requisition' : 'Complete the master list',
+        nextHref: mlDone
+          ? `/patron/requisition?bookingId=${encodeURIComponent(b.id)}`
+          : `/patron/master-list?bookingId=${encodeURIComponent(b.id)}`,
+      };
+    });
 
-  const availability = {
-    projector:
-      resources?.filter(
-        (r) =>
-          r.resource_type === 'projector' &&
-          r.status === 'available'
-      ).length || 0,
+  const approved = bookings.filter((b) => b.status === 'approved' || b.status === 'completed');
+  const rejected = bookings.filter((b) => b.status === 'rejected');
+  const upcoming = bookings
+    .filter((b) => b.status === 'approved' && b.booking_date && b.booking_date >= today)
+    .sort((a, b) => a.booking_date.localeCompare(b.booking_date));
+  const latestPdf = bookings.find((b) => b.status === 'approved' && b.pdf_path);
 
-    bus:
-      resources?.filter(
-        (r) =>
-          r.resource_type === 'bus' &&
-          r.status === 'available'
-      ).length || 0,
+  const fleet = RESOURCE_TYPES.map((r) => {
+    const all = (resources || []).filter((x) => x.resource_type === r.type);
+    return { ...r, total: all.length, available: all.filter((x) => x.status === 'available').length };
+  });
 
-    computer_lab:
-      resources?.filter(
-        (r) =>
-          r.resource_type === 'computer_lab' &&
-          r.status === 'available'
-      ).length || 0,
-  };
-
-  // --------------------------------------------------
-  // Upcoming approved functions
-  // --------------------------------------------------
-  const upcoming = bookingRows
-    .filter(
-      (b) =>
-        b.status === 'approved' &&
-        new Date(b.booking_date) >= new Date()
-    )
-    .slice(0, 5);
-
-  // --------------------------------------------------
-  // Most recent approved booking
-  // --------------------------------------------------
-  const latestApprovedBooking = bookingRows.find(
-    (booking) => booking.status === 'approved'
-  );
-
-  const latestApprovedApprovals = latestApprovedBooking
-    ? approvals.filter(
-        (approval) =>
-          approval.booking_id === latestApprovedBooking.id
-      )
-    : [];
-
-  const latestApprovedEmail = latestApprovedBooking
-    ? emailRows.find(
-        (email) =>
-          email.booking_id === latestApprovedBooking.id &&
-          email.status === 'sent'
-      )
-    : null;
+  const clubName = profile?.club_name;
+  const firstName = profile?.full_name?.split(' ')[0];
 
   return (
     <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          {clubName && <p className="eyebrow text-clay">{clubName}</p>}
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-night">Dashboard</h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            {greeting()}
+            {firstName ? `, ${firstName}` : ''}.{' '}
+            {inApproval.length > 0
+              ? `${inApproval.length} request${inApproval.length === 1 ? ' is' : 's are'} moving through approval.`
+              : 'Here is where your club stands.'}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link href="/patron/my-bookings" className="btn-secondary">
+            My bookings
+          </Link>
+          <Link href="/patron/book-resource" className="btn-primary">
+            <LuPlus className="h-4 w-4" /> Book a function
+          </Link>
+        </div>
+      </div>
 
-      {/* ------------------------------------------------ */}
-      {/* Welcome Banner */}
-      {/* ------------------------------------------------ */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-700 p-6 text-white shadow-md">
-        <div className="absolute right-0 top-0 -mr-10 -mt-10 h-64 w-64 rounded-full bg-gold-500/10 blur-2xl" />
-
-        <div className="relative z-10 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gold-400">
-              <LuSparkles className="h-4 w-4" />
-              Club Patron Dashboard
-            </div>
-
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white">
-              Welcome back
-              {profile?.club_name
-                ? `, ${profile.club_name}`
-                : ''}
-            </h1>
-
-            <p className="mt-1 text-xs text-slate-300">
-              Overview of your club&apos;s function
-              requisitions, resource availability, and
-              approval status.
+      {/* Needs attention */}
+      {drafts.length > 0 && (
+        <section className="rounded-card border border-ember-200 bg-white">
+          <div className="flex items-center gap-2 border-b border-border-subtle px-5 py-3">
+            <LuCircleAlert className="h-4 w-4 text-ember" />
+            <p className="text-sm font-semibold text-night">
+              {drafts.length === 1 ? '1 booking hasn’t been sent for approval' : `${drafts.length} bookings haven’t been sent for approval`}
             </p>
           </div>
-        </div>
-      </div>
-
-      {/* ------------------------------------------------ */}
-      {/* Statistics */}
-      {/* ------------------------------------------------ */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Total Bookings"
-          value={counts.total}
-          icon={LuClipboardList}
-          tone="default"
-        />
-
-        <StatCard
-          label="Pending Approval"
-          value={counts.pending}
-          icon={LuClock}
-          tone="pending"
-        />
-
-        <StatCard
-          label="Approved Functions"
-          value={counts.approved}
-          icon={LuCircleCheck}
-          tone="approved"
-        />
-
-        <StatCard
-          label="Rejected Functions"
-          value={counts.rejected}
-          icon={LuCircleX}
-          tone="rejected"
-        />
-      </div>
-
-      {/* ------------------------------------------------ */}
-      {/* Resource Fleet */}
-      {/* ------------------------------------------------ */}
-      <div>
-        <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-ink-muted">
-          Live Fleet Availability
-        </h3>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <StatCard
-            label="Available Projectors"
-            value={availability.projector}
-            icon={LuProjector}
-            tone="default"
-          />
-
-          <StatCard
-            label="Available Buses"
-            value={availability.bus}
-            icon={LuBus}
-            tone="default"
-          />
-
-          <StatCard
-            label="Available Computer Labs"
-            value={availability.computer_lab}
-            icon={LuMonitor}
-            tone="default"
-          />
-        </div>
-      </div>
-
-      {/* ------------------------------------------------ */}
-      {/* Latest Approved Function */}
-      {/* ------------------------------------------------ */}
-      {latestApprovedBooking && (
-        <Card className="overflow-hidden">
-          <div className="border-b border-border/80 bg-surface-muted/40 p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="mb-1 flex items-center gap-2">
-                  <LuCircleCheck className="h-5 w-5 text-green-600" />
-
-                  <h2 className="font-display text-base font-bold text-navy-900">
-                    Function Approved
-                  </h2>
+          <ul className="divide-y divide-border-subtle">
+            {drafts.slice(0, 3).map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-night">{d.function_name || d.booking_number}</p>
+                  <p className="text-xs text-ink-faint">Function on {formatDate(d.booking_date)}</p>
                 </div>
-
-                <p className="text-sm font-semibold text-navy-800">
-                  {latestApprovedBooking.function_name ||
-                    'Approved Function'}
-                </p>
-
-                <p className="mt-1 text-xs text-ink-faint">
-                  Booking #
-                  {latestApprovedBooking.booking_number}
-                </p>
-              </div>
-
-              <StatusBadge status="approved" />
-            </div>
-          </div>
-
-          <div className="p-5">
-
-            {/* Approval chain */}
-            <div>
-              <h3 className="mb-4 text-xs font-bold uppercase tracking-wider text-ink-muted">
-                Approval Progress
-              </h3>
-
-              <div className="space-y-3">
-                {APPROVAL_STAGES.map((stage) => {
-                  const approval =
-                    latestApprovedApprovals.find(
-                      (item) =>
-                        item.approver_role === stage.role
-                    );
-
-                  const approved =
-                    approval?.decision === 'approved';
-
-                  const rejected =
-                    approval?.decision === 'rejected';
-
-                  const signed =
-                    Boolean(approval?.signature_id);
-
-                  return (
-                    <div
-                      key={stage.role}
-                      className="flex items-center justify-between rounded-xl border border-border/70 bg-surface p-3"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-full ${
-                            approved
-                              ? 'bg-green-100 text-green-700'
-                              : rejected
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-slate-100 text-slate-500'
-                          }`}
-                        >
-                          {approved ? (
-                            <LuCheck className="h-4 w-4" />
-                          ) : rejected ? (
-                            <LuX className="h-4 w-4" />
-                          ) : (
-                            <LuClock className="h-4 w-4" />
-                          )}
-                        </div>
-
-                        <div>
-                          <p className="text-sm font-semibold text-navy-900">
-                            {stage.label}
-                          </p>
-
-                          <p className="text-xs text-ink-faint">
-                            {approved
-                              ? signed
-                                ? 'Approved and signed'
-                                : 'Approved'
-                              : rejected
-                              ? 'Rejected'
-                              : 'Pending'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {approved && signed && (
-                        <span className="text-[11px] font-semibold text-green-700">
-                          SIGNED
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* PDF + email */}
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-
-              {/* PDF */}
-              <div className="rounded-xl border border-border/70 bg-surface-muted/40 p-4">
-                <div className="flex items-start gap-3">
-                  <div className="rounded-lg bg-navy-100 p-2 text-navy-700">
-                    <LuFileText className="h-5 w-5" />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-navy-900">
-                      Approved Documents
-                    </p>
-
-                    {latestApprovedBooking.pdf_path ? (
-                      <>
-                        <p className="mt-1 text-xs text-green-700">
-                          Final signed PDF is available.
-                        </p>
-
-                        <DownloadApprovedPdf
-                          bookingId={latestApprovedBooking.id}
-                        />
-                      </>
-                    ) : (
-                      <p className="mt-1 text-xs text-amber-600">
-                        PDF is still being prepared.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Email */}
-              <div className="rounded-xl border border-border/70 bg-surface-muted/40 p-4">
-                <div className="flex items-start gap-3">
-                  <div className="rounded-lg bg-green-100 p-2 text-green-700">
-                    <LuMail className="h-5 w-5" />
-                  </div>
-
-                  <div>
-                    <p className="text-sm font-semibold text-navy-900">
-                      Approval Email
-                    </p>
-
-                    {latestApprovedEmail ? (
-                      <>
-                        <p className="mt-1 text-xs text-green-700">
-                          Sent successfully to{' '}
-                          {latestApprovedEmail.recipient_email}.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="mt-1 text-xs text-amber-600">
-                        Email is being processed.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Card>
+                <Link href={d.nextHref} className="inline-flex items-center gap-1.5 text-xs font-semibold text-ember hover:text-ember-dark">
+                  {d.nextLabel} <LuArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
-      {/* ------------------------------------------------ */}
-      {/* Upcoming Events */}
-      {/* ------------------------------------------------ */}
-      <Card className="p-6">
-        <div className="mb-4 flex items-center justify-between border-b border-border/80 pb-3">
-          <div className="flex items-center gap-2">
-            <LuCalendarDays className="h-4 w-4 text-navy-600" />
+      {/* Numbers at a glance */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          featured
+          label="In approval"
+          value={inApproval.length}
+          hint={inApproval.length ? 'Waiting on approvers' : 'Nothing waiting'}
+          href="/patron/my-bookings"
+        />
+        <StatCard label="Approved" value={approved.length} tone="approved" hint={`${upcoming.length} coming up`} />
+        <StatCard label="Rejected" value={rejected.length} tone="rejected" hint="All time" />
+        <StatCard label="Total bookings" value={bookings.length} hint={drafts.length ? `${drafts.length} not yet sent` : 'All time'} />
+      </div>
 
-            <h2 className="font-display text-base font-bold text-navy-900">
-              Upcoming Approved Functions
-            </h2>
-          </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Approval progress */}
+        <Panel title="Approval progress" className="lg:col-span-2" action={inApproval.length > 0 && <PanelLink href="/patron/my-bookings">All bookings</PanelLink>}>
+          {inApproval.length === 0 ? (
+            <div className="px-5 pb-8 pt-6 text-center">
+              <p className="text-sm text-ink-muted">No requests are going through approval right now.</p>
+              <Link href="/patron/book-resource" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:text-brand-dark">
+                Book a function <LuArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border-subtle px-5 pb-2">
+              {inApproval.slice(0, 4).map((b) => (
+                <li key={b.id} className="py-4">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate text-sm font-semibold text-night">{b.function_name || b.booking_number}</p>
+                    <p className="shrink-0 text-xs text-ink-faint">{formatDate(b.booking_date)}</p>
+                  </div>
+                  <div className="mt-3">
+                    <ChainBar chain={b.chain} />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-xs">
+                    <span className="text-ink-muted">
+                      {b.current ? (
+                        <>
+                          With <span className="font-semibold text-night">{ROLE_LABELS[b.current.role]}</span>
+                        </>
+                      ) : (
+                        'All signatures in'
+                      )}
+                    </span>
+                    <span className="font-medium text-ink-faint">{b.signed} of {APPROVAL_CHAIN.length} signed</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
 
-          <span className="text-xs text-ink-faint">
-            Next 5 Scheduled Events
-          </span>
-        </div>
+        {/* Coming up */}
+        <Panel title="Coming up" action={<LuCalendarDays className="h-4 w-4 text-ink-faint" />}>
+          {upcoming.length === 0 ? (
+            <p className="px-5 pb-8 pt-6 text-center text-sm text-ink-muted">No approved functions scheduled.</p>
+          ) : (
+            <ul className="space-y-1 px-3 pb-3 pt-2">
+              {upcoming.slice(0, 4).map((b) => {
+                const t = dayTile(b.booking_date);
+                return (
+                  <li key={b.id} className="flex items-center gap-3 rounded-xl px-2 py-2">
+                    <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-butter text-night">
+                      <span className="text-[15px] font-bold leading-none">{t.day}</span>
+                      <span className="mt-0.5 text-[10px] font-semibold uppercase text-clay">{t.month}</span>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-night">{b.function_name || 'Function'}</p>
+                      <p className="truncate text-xs text-ink-faint">{b.venue || b.booking_number}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
 
-        {upcoming.length === 0 ? (
-          <div className="py-8 text-center text-xs text-ink-faint">
-            No upcoming approved events scheduled yet.
-          </div>
-        ) : (
-          <div className="divide-y divide-border/60">
-            {upcoming.map((b) => (
-              <div
-                key={b.id}
-                className="flex items-center justify-between rounded-lg px-2 py-3.5 transition-colors hover:bg-surface-muted/60"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-navy-900">
-                    {b.function_name || 'Booking'}
-                  </p>
+        {/* Recent bookings */}
+        <Panel title="Recent bookings" className="lg:col-span-2" action={bookings.length > 0 && <PanelLink href="/patron/my-bookings">View all</PanelLink>}>
+          {bookings.length === 0 ? (
+            <p className="px-5 pb-8 pt-6 text-center text-sm text-ink-muted">You haven&apos;t made any bookings yet.</p>
+          ) : (
+            <ul className="divide-y divide-border-subtle px-5 pb-2">
+              {bookings.slice(0, 5).map((b) => (
+                <li key={b.id} className="flex items-center gap-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-night">{b.function_name || 'Booking'}</p>
+                    <p className="truncate font-mono text-[11px] text-ink-faint">{b.booking_number}</p>
+                  </div>
+                  <p className="hidden shrink-0 text-xs text-ink-muted sm:block">{formatDate(b.booking_date)}</p>
+                  <StatusBadge status={b.status} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
 
-                  <p className="mt-0.5 text-xs font-mono text-ink-faint">
-                    {b.booking_date} ·{' '}
-                    {b.venue || 'Venue TBD'} · #
-                    {b.booking_number}
-                  </p>
+        {/* Right column: resources + latest PDF */}
+        <div className="space-y-6">
+          <Panel title="Available now">
+            <ul className="space-y-4 px-5 pb-5 pt-3">
+              {fleet.map(({ type, label, icon: Icon, total, available }) => (
+                <li key={type}>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2.5 font-medium text-night">
+                      <Icon className="h-4 w-4 text-clay" /> {label}
+                    </span>
+                    <span className="text-xs text-ink-muted">
+                      <span className="font-semibold text-night">{available}</span> of {total}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                    <div className="h-full rounded-full bg-brand" style={{ width: total ? `${(available / total) * 100}%` : '0%' }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+
+          {latestPdf && (
+            <section className="rounded-card bg-night p-5 text-white">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07]">
+                  <LuFileCheck className="h-5 w-5 text-gold-400" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">Latest approval</p>
+                  <p className="mt-1 truncate text-sm font-semibold">{latestPdf.function_name || latestPdf.booking_number}</p>
                 </div>
-
-                <StatusBadge status={b.status} />
               </div>
-            ))}
-          </div>
-        )}
-      </Card>
+              <DownloadApprovedPdf
+                bookingId={latestPdf.id}
+                variant="light"
+                className="mt-4 w-full justify-center"
+              />
+            </section>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

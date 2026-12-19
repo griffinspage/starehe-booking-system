@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import Image from 'next/image';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
@@ -61,7 +63,7 @@ export default function TeacherBookingPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface-muted px-4">
         <div className="card w-full max-w-md p-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green-50 text-status-approved">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-status-approved">
             <LuCircleCheck className="h-6 w-6" />
           </div>
           <h1 className="font-display text-xl font-semibold text-ink">Booking Confirmed</h1>
@@ -83,16 +85,23 @@ export default function TeacherBookingPage() {
   return (
     <div className="min-h-screen bg-surface-muted px-4 py-10">
       <div className="mx-auto max-w-lg">
-        <button
-          onClick={() => router.push('/')}
-          className="mb-6 flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"
-        >
-          <LuArrowLeft className="h-4 w-4" /> Back
-        </button>
+        <div className="mb-10 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5">
+            <Image src="/brand/starehe-crest.png" alt="Starehe crest" width={138} height={171} priority className="h-10 w-auto" />
+            <span className="font-display text-sm font-semibold text-night">Starehe SBMS</span>
+          </Link>
+          <button
+            onClick={() => router.push('/')}
+            className="flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-night"
+          >
+            <LuArrowLeft className="h-4 w-4" /> Home
+          </button>
+        </div>
 
-        <h1 className="font-display text-2xl font-semibold text-navy-700">Teacher Booking</h1>
+        <p className="eyebrow text-ember">No account needed</p>
+        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-night">Teacher booking</h1>
         <p className="mt-1.5 text-sm text-ink-muted">
-          Book a projector or computer laboratory. No account needed.
+          Book a projector or computer laboratory for a lesson.
         </p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="card mt-6 space-y-5 p-6">

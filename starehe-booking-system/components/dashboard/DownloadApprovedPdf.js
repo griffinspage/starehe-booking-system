@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import clsx from 'clsx';
+import toast from 'react-hot-toast';
 import { LuDownload, LuLoaderCircle } from 'react-icons/lu';
 
-export default function DownloadApprovedPdf({ bookingId }) {
+export default function DownloadApprovedPdf({ bookingId, className, variant = 'dark' }) {
   const [loading, setLoading] = useState(false);
 
   async function handleDownload() {
@@ -29,7 +31,7 @@ export default function DownloadApprovedPdf({ bookingId }) {
       );
     } catch (error) {
       console.error('PDF download error:', error);
-      alert(error.message);
+      toast.error(error.message);
     } finally {
       setLoading(false);
     }
@@ -40,7 +42,11 @@ export default function DownloadApprovedPdf({ bookingId }) {
       type="button"
       onClick={handleDownload}
       disabled={loading}
-      className="mt-3 inline-flex items-center rounded-lg bg-navy-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-60"
+      className={clsx(
+        'inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60',
+        variant === 'light' ? 'bg-white text-night hover:bg-butter' : 'bg-night text-white hover:bg-night-700',
+        className ?? 'mt-3'
+      )}
     >
       {loading ? (
         <>

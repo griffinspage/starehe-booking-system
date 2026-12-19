@@ -6,15 +6,17 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import toast from 'react-hot-toast';
-import { LuArrowLeft, LuShieldCheck, LuUserPlus, LuCircleCheck } from 'react-icons/lu';
+import { LuMailCheck } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
+import AuthShell from '@/components/auth/AuthShell';
 import { createClient } from '@/lib/supabase/client';
 import { patronSignupSchema } from '@/utils/validation';
 
 export default function SignupPage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
+  const [sentTo, setSentTo] = useState(null);
   const {
     register,
     handleSubmit,
@@ -26,19 +28,25 @@ export default function SignupPage() {
     const supabase = createClient();
 
     try {
-      const { error: authError } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: { data: { club_name: clubName } },
       });
 
-      if (authError) {
-        toast.error(authError.message);
+      if (error) {
+        toast.error(error.message);
         return;
       }
 
-      toast.success('Account created. Check your email to confirm, then log in.');
-      router.push('/patron/login');
+      // Email confirmation off → already signed in; on → ask them to confirm.
+      if (data.session) {
+        toast.success('Account created. Welcome!');
+        router.push('/patron/dashboard');
+        router.refresh();
+        return;
+      }
+      setSentTo(email);
     } catch (err) {
       console.error(err);
       toast.error('Something went wrong creating your account.');
@@ -47,129 +55,80 @@ export default function SignupPage() {
     }
   }
 
-  return (
-    <div className="flex min-h-screen bg-slate-900">
-      {/* Left Branding Panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-12 text-white lg:flex">
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 h-96 w-96 rounded-full bg-gold-500/10 blur-3xl" />
-        <div className="absolute bottom-0 left-0 -ml-16 -mb-16 h-96 w-96 rounded-full bg-navy-500/20 blur-3xl" />
-
-        <div className="relative z-10">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-lg bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-300 backdrop-blur-md transition-colors hover:bg-white/10 hover:text-white"
-          >
-            <LuArrowLeft className="h-4 w-4" /> Back to Home
+  if (sentTo) {
+    return (
+      <AuthShell title="Check your email" subtitle={null}>
+        <div className="rounded-2xl border border-border bg-white p-6">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand">
+            <LuMailCheck className="h-5 w-5" />
+          </span>
+          <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+            We sent a confirmation link to <span className="font-semibold text-night">{sentTo}</span>. Open it, then sign
+            in. Check your spam folder if it hasn&apos;t arrived within a few minutes.
+          </p>
+          <Link href="/patron/login" className="btn-primary mt-6 w-full">
+            Go to sign in
           </Link>
         </div>
+      </AuthShell>
+    );
+  }
 
-        <div className="relative z-10 space-y-6 max-w-lg">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 text-navy-950 shadow-xl ring-4 ring-gold-400/20">
-            <LuShieldCheck className="h-8 w-8" />
-          </div>
-          <div>
-            <span className="text-xs font-bold uppercase tracking-widest text-gold-400">
-              Club Patron Registration
-            </span>
-            <h1 className="font-display mt-2 text-3xl font-bold leading-tight text-white">
-              Empowering Student Leadership & Clubs
-            </h1>
-            <p className="mt-3 text-sm text-slate-300 leading-relaxed">
-              Register as a Club Patron to initiate student function approvals, reserve school buses, audio-visual gear, computer labs, and generate official requisition master lists.
-            </p>
-          </div>
-
-          <div className="space-y-3 pt-4 border-t border-white/10 text-xs text-slate-300">
-            <div className="flex items-center gap-2.5">
-              <LuCircleCheck className="h-4 w-4 text-gold-400 shrink-0" />
-              <span>Direct submission to Senior Masters approval queue</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <LuCircleCheck className="h-4 w-4 text-gold-400 shrink-0" />
-              <span>Real-time tracking of resource availability</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <LuCircleCheck className="h-4 w-4 text-gold-400 shrink-0" />
-              <span>Instant notification alerts at every approval stage</span>
-            </div>
-          </div>
+  return (
+    <AuthShell
+      mode="signup"
+      title="Create a patron account"
+      subtitle="For club and society patrons. Approver and admin accounts are set up by the administrator — just sign in."
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <Input
+          id="clubName"
+          label="Club / society name"
+          placeholder="e.g. Journalism & Media Club"
+          error={errors.clubName?.message}
+          {...register('clubName')}
+        />
+        <Input
+          id="email"
+          type="email"
+          label="Email address"
+          placeholder="patron@starehe.ac.ke"
+          autoComplete="email"
+          error={errors.email?.message}
+          {...register('email')}
+        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            id="password"
+            type="password"
+            label="Password"
+            placeholder="8+ characters"
+            autoComplete="new-password"
+            error={errors.password?.message}
+            {...register('password')}
+          />
+          <Input
+            id="confirmPassword"
+            type="password"
+            label="Confirm"
+            placeholder="Repeat password"
+            autoComplete="new-password"
+            error={errors.confirmPassword?.message}
+            {...register('confirmPassword')}
+          />
         </div>
 
-        <div className="relative z-10 text-xs text-slate-400 font-mono">
-          Natulenge Juu · Starehe Boys&apos; Centre
-        </div>
-      </div>
+        <Button type="submit" className="w-full py-3" loading={submitting}>
+          Create account
+        </Button>
+      </form>
 
-      {/* Right Form Panel */}
-      <div className="flex w-full items-center justify-center bg-surface-muted px-6 py-12 lg:w-1/2">
-        <div className="w-full max-w-md space-y-6">
-          <div className="lg:hidden mb-4">
-            <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-navy-600">
-              <LuArrowLeft className="h-4 w-4" /> Back to Home
-            </Link>
-          </div>
-
-          <div className="text-center lg:text-left">
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-navy-50 text-navy-600 mb-3 border border-navy-100">
-              <LuUserPlus className="h-6 w-6" />
-            </div>
-            <h2 className="font-display text-2xl font-bold text-navy-900">Create Club Account</h2>
-            <p className="mt-1 text-xs text-ink-muted">
-              Fill in your details below to set up your Club Patron account.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit(onSubmit)} className="card space-y-4 p-7 shadow-card">
-            <Input
-              id="clubName"
-              label="Club / Society Name"
-              placeholder="e.g. Journalism & Media Club"
-              error={errors.clubName?.message}
-              {...register('clubName')}
-            />
-
-            <Input
-              id="email"
-              type="email"
-              label="Patron Email Address"
-              placeholder="patron@starehe.ac.ke"
-              error={errors.email?.message}
-              {...register('email')}
-            />
-
-            <Input
-              id="password"
-              type="password"
-              label="Password"
-              placeholder="At least 8 characters"
-              error={errors.password?.message}
-              {...register('password')}
-            />
-
-            <Input
-              id="confirmPassword"
-              type="password"
-              label="Confirm Password"
-              placeholder="Re-enter password"
-              error={errors.confirmPassword?.message}
-              {...register('confirmPassword')}
-            />
-
-            <Button type="submit" className="w-full font-semibold py-3 mt-2" loading={submitting}>
-              Create Patron Account
-            </Button>
-          </form>
-
-          <div className="rounded-xl border border-border bg-white p-4 text-center shadow-sm">
-            <p className="text-xs text-ink-muted">
-              Already have an account?{' '}
-              <Link href="/patron/login" className="font-bold text-navy-600 hover:underline">
-                Sign In
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+      <p className="mt-6 text-center text-xs text-ink-muted">
+        Already have an account?{' '}
+        <Link href="/patron/login" className="font-semibold text-brand hover:underline">
+          Sign in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

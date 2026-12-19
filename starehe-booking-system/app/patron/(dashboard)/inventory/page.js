@@ -16,7 +16,7 @@ const TYPE_META = {
 };
 
 const STATUS_STYLES = {
-  available: 'bg-green-50 text-status-approved',
+  available: 'bg-brand-50 text-status-approved',
   booked: 'bg-amber-50 text-status-pending',
   in_use: 'bg-navy-50 text-navy-600',
   returned: 'bg-surface-muted text-ink-faint',

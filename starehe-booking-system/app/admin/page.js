@@ -2,19 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import {
-  LuUsers,
-  LuShieldCheck,
-  LuClipboardList,
-  LuClock,
-  LuCircleCheck,
-  LuCircleX,
-  LuBoxes,
-  LuWrench,
-  LuLayoutDashboard,
-} from 'react-icons/lu';
+import Link from 'next/link';
+import { LuArrowRight } from 'react-icons/lu';
 import StatCard from '@/components/ui/StatCard';
-import Card from '@/components/ui/Card';
 import BrandLoader from '@/components/brand/BrandLoader';
 
 export default function AdminOverviewPage() {
@@ -46,62 +36,105 @@ export default function AdminOverviewPage() {
   if (loading) return <BrandLoader label="Loading overview" />;
   if (!stats) return <p className="text-sm text-ink-muted p-8">No statistical data available.</p>;
 
+  const b = stats.bookingCounts;
+  const r = stats.resourceCounts;
+
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="page-header">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy-50 text-navy-700 border border-navy-100">
-            <LuLayoutDashboard className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="font-display text-2xl font-bold text-navy-900">Admin System Overview</h1>
-            <p className="text-xs text-ink-muted">School-wide bookings, inventory fleet, and user statistics at a glance.</p>
-          </div>
+      {/* Header */}
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow text-clay">Admin Console</p>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-night">Overview</h1>
+          <p className="mt-1 text-sm text-ink-muted">Bookings, resources and accounts across the school.</p>
+        </div>
+        <div className="flex gap-2">
+          <Link href="/admin/users" className="btn-secondary">
+            Users
+          </Link>
+          <Link href="/admin/resources" className="btn-primary">
+            Resources <LuArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </div>
 
-      {/* Row 1: Users & Bookings */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Total Registered Users" value={stats.totalUsers} icon={LuUsers} tone="default" />
-        <StatCard label="Registered Clubs" value={stats.totalClubs} icon={LuShieldCheck} tone="default" />
-        <StatCard label="Total Bookings Submitted" value={stats.bookingCounts.total} icon={LuClipboardList} tone="default" />
-        <StatCard label="Pending Approval Queue" value={stats.bookingCounts.pending} icon={LuClock} tone="pending" />
+      {/* Numbers at a glance */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard featured label="In approval" value={b.pending} hint="Club functions being signed" href="/admin/reports" />
+        <StatCard label="Total bookings" value={b.total} hint={`${b.approved + b.completed} approved`} />
+        <StatCard label="Users" value={stats.totalUsers} href="/admin/users" hint="Patrons, approvers, admin" />
+        <StatCard label="Clubs" value={stats.totalClubs} href="/admin/clubs" hint="Registered" />
       </div>
 
-      {/* Row 2: Statuses & Inventory */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Approved Functions" value={stats.bookingCounts.approved} icon={LuCircleCheck} tone="approved" />
-        <StatCard label="Rejected Functions" value={stats.bookingCounts.rejected} icon={LuCircleX} tone="rejected" />
-        <StatCard label="Available Resources" value={stats.resourceCounts.available} icon={LuBoxes} tone="approved" />
-        <StatCard label="Under Maintenance" value={stats.resourceCounts.maintenance} icon={LuWrench} tone="rejected" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Breakdown
+          title="Bookings by status"
+          total={b.total}
+          segments={[
+            { label: 'In approval', value: b.pending, className: 'bg-clay' },
+            { label: 'Approved', value: b.approved, className: 'bg-brand' },
+            { label: 'Completed', value: b.completed, className: 'bg-night' },
+            { label: 'Rejected', value: b.rejected, className: 'bg-ember' },
+          ]}
+          action={<PanelLink href="/admin/reports">Reports</PanelLink>}
+        />
+        <Breakdown
+          title="Resource fleet"
+          total={r.total}
+          segments={[
+            { label: 'Available', value: r.available, className: 'bg-brand' },
+            { label: 'Booked / in use', value: r.booked, className: 'bg-clay' },
+            { label: 'Maintenance', value: r.maintenance, className: 'bg-ember' },
+          ]}
+          action={
+            r.maintenance > 0 ? (
+              <PanelLink href="/admin/returns">Review returns</PanelLink>
+            ) : (
+              <PanelLink href="/admin/resources">Manage</PanelLink>
+            )
+          }
+        />
       </div>
-
-      {/* Resource Fleet Breakdown */}
-      <Card className="p-6">
-        <div className="mb-4 flex items-center justify-between border-b border-border/80 pb-3">
-          <h2 className="font-display text-base font-bold text-navy-900 flex items-center gap-2">
-            <LuBoxes className="h-4 w-4 text-navy-600" />
-            Resource Fleet Status Summary
-          </h2>
-          <span className="text-xs font-semibold text-ink-faint">Live Inventory Breakdown</span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 text-center pt-2">
-          <div className="pt-2 sm:pt-0">
-            <p className="text-3xl font-extrabold text-navy-900 tracking-tight">{stats.resourceCounts.total}</p>
-            <p className="mt-1 text-xs font-semibold text-ink-muted uppercase tracking-wider">Total Inventory Fleet</p>
-          </div>
-          <div className="pt-2 sm:pt-0 sm:pl-4">
-            <p className="text-3xl font-extrabold text-emerald-600 tracking-tight">{stats.resourceCounts.available}</p>
-            <p className="mt-1 text-xs font-semibold text-ink-muted uppercase tracking-wider">Ready for Booking</p>
-          </div>
-          <div className="pt-2 sm:pt-0 sm:pl-4">
-            <p className="text-3xl font-extrabold text-amber-600 tracking-tight">{stats.resourceCounts.booked}</p>
-            <p className="mt-1 text-xs font-semibold text-ink-muted uppercase tracking-wider">Currently In Use / Reserved</p>
-          </div>
-        </div>
-      </Card>
     </div>
+  );
+}
+
+function PanelLink({ href, children }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:text-brand-dark">
+      {children} <LuArrowRight className="h-3.5 w-3.5" />
+    </Link>
+  );
+}
+
+/** One solid stacked bar plus a legend — the whole picture in one line. */
+function Breakdown({ title, total, segments, action }) {
+  return (
+    <section className="rounded-card border border-border bg-white p-5">
+      <header className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-[15px] font-semibold text-night">{title}</h2>
+        {action}
+      </header>
+      <p className="mt-4 font-display text-[34px] font-semibold leading-none tracking-tight text-night">
+        {total}
+        <span className="ml-2 text-sm font-medium text-ink-faint">total</span>
+      </p>
+      <div className="mt-5 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-surface-muted">
+        {total > 0 &&
+          segments
+            .filter((s) => s.value > 0)
+            .map((s) => <span key={s.label} className={s.className} style={{ width: `${(s.value / total) * 100}%` }} title={`${s.label}: ${s.value}`} />)}
+      </div>
+      <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3">
+        {segments.map((s) => (
+          <li key={s.label} className="flex items-center justify-between text-sm">
+            <span className="flex items-center gap-2 text-ink-muted">
+              <span className={`h-2 w-2 rounded-full ${s.className}`} /> {s.label}
+            </span>
+            <span className="font-semibold text-night">{s.value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
