@@ -1,40 +1,42 @@
 -- =====================================================================
 -- STAREHE BOOKING MANAGEMENT SYSTEM — SUPABASE SCHEMA
--- Run this in the Supabase SQL Editor (Project → SQL Editor → New query)
--- Run top to bottom, once, on a fresh project.
+--
+-- Full schema for a FRESH Supabase project. Run top to bottom, once, in
+-- Supabase → SQL Editor.
+--
+-- This file mirrors the live database as of 2026-12-19 (exported via the
+-- SQL Editor) with database/migrations/2026-12-19_security_hardening.sql
+-- applied. For an EXISTING database, run the migration files instead.
+--
+-- Access model:
+--   * Browser / logged-in users use the public anon key → limited by RLS.
+--   * Server routes use SUPABASE_SERVICE_ROLE_KEY → bypass RLS. All
+--     approvals, PDFs, emails, admin actions and teacher bookings go
+--     through these routes.
 -- =====================================================================
 
 create extension if not exists "uuid-ossp";
 
 -- ---------------------------------------------------------------------
--- USERS (mirrors auth.users; holds role + profile info for everyone
--- who logs in: club patrons, senior masters, welfare head, admin)
+-- USERS — one row per auth account (patrons, senior masters, welfare
+-- head, admin). Created automatically by the handle_new_user trigger.
 -- ---------------------------------------------------------------------
 create table public.users (
-  id uuid primary key references auth.users(id) on delete cascade,
-  email text unique not null,
-  full_name text,
-  role text not null default 'club_patron'
-    check (role in ('club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'admin')),
-  club_name text,
-  avatar_url text,
-  created_at timestamptz not null default now()
-);
-
--- ---------------------------------------------------------------------
--- TEACHERS (no login — captured at time of booking only)
--- ---------------------------------------------------------------------
-create table public.teachers (
   id uuid primary key default uuid_generate_v4(),
+  email text unique not null,
   full_name text not null,
-  department text not null,
-  email text not null,
-  phone_number text not null,
-  created_at timestamptz not null default now()
+  role text not null check (role in (
+    'teacher', 'club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'admin'
+  )),
+  club_name text,
+  phone text,
+  avatar_url text,
+  created_at timestamptz default now(),
+  constraint fk_users_auth foreign key (id) references auth.users(id) on delete cascade
 );
 
 -- ---------------------------------------------------------------------
--- CLUB PATRONS (extra club-specific info beyond the users table)
+-- CLUB PATRONS — extra profile info for club_patron users
 -- ---------------------------------------------------------------------
 create table public.club_patrons (
   id uuid primary key references public.users(id) on delete cascade,
@@ -45,65 +47,111 @@ create table public.club_patrons (
 );
 
 -- ---------------------------------------------------------------------
--- RESOURCES (the bookable inventory: projectors, buses, labs)
+-- TEACHERS — teachers book without an account; one row per booking form
+-- ---------------------------------------------------------------------
+create table public.teachers (
+  id uuid primary key default uuid_generate_v4(),
+  full_name text not null,
+  department text not null,
+  email text not null,
+  phone_number text not null,
+  created_at timestamptz default now()
+);
+
+-- ---------------------------------------------------------------------
+-- RESOURCES — projectors, buses, computer labs.
+-- The app reads/writes resource_type ('projector' | 'bus' | 'computer_lab')
+-- and identifier. The other descriptive columns are optional.
 -- ---------------------------------------------------------------------
 create table public.resources (
   id uuid primary key default uuid_generate_v4(),
-  resource_type text not null check (resource_type in ('projector', 'bus', 'computer_lab')),
-  identifier text not null,        -- e.g. "Projector-04", "Bus KAA 123X", "Lab B"
-  status text not null default 'available'
-    check (status in ('available', 'booked', 'in_use', 'returned', 'maintenance')),
+  resource_type text,
+  identifier text,                 -- e.g. "Projector-04", "Bus KAA 123X", "Lab B"
+  resource_name text,
+  category text check (category in ('projector', 'bus', 'laboratory')),
+  description text,
+  manufacturer text,
+  model text,
+  serial_number text,
+  purchase_date date,
+  quantity integer default 1,
+  status text default 'available'
+    check (status in ('available', 'booked', 'in_use', 'maintenance', 'returned')),
   location text,
   condition text default 'good',
   current_holder text,
   issue_date date,
-  expected_return_date date,
   returned_date date,
-  created_at timestamptz not null default now()
+  created_at timestamptz default now()
 );
 
 -- ---------------------------------------------------------------------
--- BOOKINGS (single-resource teacher bookings AND top-level club function bookings)
+-- INVENTORY — per-item stock records. Present in the live DB but not
+-- currently used by the app (resources + inventory_logs are used instead).
 -- ---------------------------------------------------------------------
+create table public.inventory (
+  id uuid primary key default uuid_generate_v4(),
+  resource_id uuid not null references public.resources(id) on delete cascade,
+  serial_number text,
+  status text default 'available'
+    check (status in ('available', 'issued', 'returned', 'maintenance')),
+  condition text default 'Good'
+    check (condition in ('Excellent', 'Good', 'Fair', 'Damaged')),
+  location text,
+  current_holder uuid references public.users(id),
+  issue_date timestamptz,
+  expected_return_date timestamptz,
+  actual_return_date timestamptz,
+  remarks text,
+  created_at timestamptz default now()
+);
+
+-- ---------------------------------------------------------------------
+-- BOOKINGS — teacher bookings and club functions
+-- ---------------------------------------------------------------------
+create sequence if not exists booking_number_seq start 1;
+
 create table public.bookings (
   id uuid primary key default uuid_generate_v4(),
-  booking_number text unique not null,
-  booking_type text not null check (booking_type in ('teacher', 'club_function')),
+  booking_number text unique,      -- filled by trg_set_booking_number
+  booking_type text check (booking_type in ('teacher', 'club_function')),
 
-  -- Teacher booking fields
+  -- teacher booking
   teacher_id uuid references public.teachers(id),
 
-  -- Club function fields
-  club_patron_id uuid references public.club_patrons(id),
+  -- club function
+  club_patron_id uuid references public.users(id),
   function_name text,
   venue text,
-  expected_students int,
+  expected_students integer,
   special_requirements text,
 
-  -- Shared fields
+  -- shared
   resource_id uuid references public.resources(id),
-  resource_type text check (resource_type in ('projector', 'bus', 'computer_lab')),
-  quantity int default 1,
-  booking_date date not null,
+  resource_type text,
+  quantity integer default 1,
+  booking_date date,
   booking_time time,
   purpose text,
   duration text,
-
-  status text not null default 'pending'
+  status text default 'pending'
     check (status in ('pending', 'approved', 'rejected', 'completed', 'cancelled')),
-
   return_status text default 'not_returned'
     check (return_status in ('not_returned', 'returned')),
+  pdf_path text,                   -- path in the private "documents" bucket
 
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  -- present in the live DB, not currently used by the app
+  requester_id uuid references public.users(id),
+  requester_type text check (requester_type in ('teacher', 'club_patron')),
+  event_date date,
+  start_time time,
+  end_time time,
+
+  created_at timestamptz default now()
 );
 
-create index idx_bookings_club_patron on public.bookings(club_patron_id);
-create index idx_bookings_status on public.bookings(status);
-
 -- ---------------------------------------------------------------------
--- MASTER LISTS (one per club function — the spreadsheet header)
+-- MASTER LISTS — one per club function
 -- ---------------------------------------------------------------------
 create table public.master_lists (
   id uuid primary key default uuid_generate_v4(),
@@ -113,40 +161,48 @@ create table public.master_lists (
   venue text,
   function_date date not null,
   function_time time,
+  departure_time time,
+  return_time time,
   teacher_in_charge text,
   purpose text,
-  status text not null default 'draft' check (status in ('draft', 'submitted', 'locked')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  expected_students integer default 0,
+  status text default 'draft'
+    check (status in ('draft', 'submitted', 'locked', 'approved', 'rejected')),
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
 );
 
--- ---------------------------------------------------------------------
--- MASTER LIST STUDENTS (the spreadsheet rows)
--- ---------------------------------------------------------------------
 create table public.master_list_students (
   id uuid primary key default uuid_generate_v4(),
   master_list_id uuid not null references public.master_lists(id) on delete cascade,
-  row_number int not null,
-  admission_number text,
-  student_name text,
+  row_number integer,
+  admission_number text not null,
+  student_name text not null,
   class text,
   stream text,
   phone_number text,
   parent_contact text,
   remarks text,
-  attendance_status text default 'expected'
-    check (attendance_status in ('expected', 'present', 'absent')),
-  created_at timestamptz not null default now()
+  attendance_status text default 'pending'
+    check (attendance_status in ('pending', 'approved', 'rejected', 'expected', 'present', 'absent')),
+
+  -- set by approvers via /api/master-list/students/flag
+  flag_type text check (flag_type in ('academic', 'discipline')),
+  flag_comment text,
+  flagged_by uuid references public.users(id),
+  flagged_by_role text,
+  flagged_at timestamptz,
+
+  created_at timestamptz default now()
 );
 
-create index idx_mls_master_list on public.master_list_students(master_list_id);
-
 -- ---------------------------------------------------------------------
--- REQUISITIONS (resource request form tied to a booking)
+-- REQUISITIONS — one per club function
 -- ---------------------------------------------------------------------
 create table public.requisitions (
   id uuid primary key default uuid_generate_v4(),
   booking_id uuid not null references public.bookings(id) on delete cascade,
+  master_list_id uuid references public.master_lists(id) on delete cascade,
   needs_bus boolean default false,
   needs_food boolean default false,
   needs_water boolean default false,
@@ -157,43 +213,40 @@ create table public.requisitions (
   needs_other boolean default false,
   other_description text,
   requirements_description text,
-  estimated_students int,
+  estimated_students integer,
   departure_time time,
   return_time time,
   special_notes text,
-  status text not null default 'draft' check (status in ('draft', 'submitted', 'locked')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  status text default 'pending'
+    check (status in ('pending', 'approved', 'rejected', 'draft', 'submitted', 'locked')),
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
 );
 
 -- ---------------------------------------------------------------------
--- APPROVALS (one row per approver per booking — the workflow chain)
+-- APPROVALS — 5 rows per club function: sm1 → sm2 → sm3 → sm4 → welfare_head
 -- ---------------------------------------------------------------------
 create table public.approvals (
   id uuid primary key default uuid_generate_v4(),
   booking_id uuid not null references public.bookings(id) on delete cascade,
-  approver_role text not null check (approver_role in ('sm1', 'sm2', 'sm3', 'sm4', 'welfare_head')),
+  approver_role text not null
+    check (approver_role in ('sm1', 'sm2', 'sm3', 'sm4', 'welfare_head')),
   approver_id uuid references public.users(id),
-  sequence_order int not null,          -- 1 = SM1, 2 = SM2, 3 = SM3, 4 = SM4, 5 = Welfare Head
+  sequence_order integer not null,   -- 1 = SM1 … 5 = Welfare Head
   decision text default 'pending' check (decision in ('pending', 'approved', 'rejected')),
   comment text,
-  signature_id uuid,                    -- FK added after signatures table exists
+  signature_id uuid,                 -- FK added below
   decided_at timestamptz,
-  created_at timestamptz not null default now()
+  created_at timestamptz default now()
 );
 
-create index idx_approvals_booking on public.approvals(booking_id);
-
--- ---------------------------------------------------------------------
--- SIGNATURES (image captured from the signature pad, stored in Supabase Storage)
--- ---------------------------------------------------------------------
 create table public.signatures (
   id uuid primary key default uuid_generate_v4(),
   approval_id uuid references public.approvals(id) on delete cascade,
   signer_id uuid references public.users(id),
   signer_role text not null,
-  storage_path text not null,      -- path inside the "signatures" Supabase Storage bucket
-  signed_at timestamptz not null default now()
+  storage_path text not null,        -- path in the private "signatures" bucket
+  signed_at timestamptz default now()
 );
 
 alter table public.approvals
@@ -207,258 +260,319 @@ create table public.notifications (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid references public.users(id) on delete cascade,
   booking_id uuid references public.bookings(id) on delete cascade,
-  type text not null check (
-    type in ('booking_approved', 'booking_rejected', 'pending_approval', 'upcoming_event', 'resource_returned', 'email_sent')
-  ),
+  type text default 'system' check (type in (
+    'approval', 'booking', 'return', 'system',
+    'booking_approved', 'booking_rejected', 'pending_approval',
+    'upcoming_event', 'resource_returned', 'email_sent',
+    'approval_processing_failed'
+  )),
+  title text,
   message text not null,
   is_read boolean default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz default now()
 );
 
-create index idx_notifications_user on public.notifications(user_id, is_read);
-
 -- ---------------------------------------------------------------------
--- INVENTORY LOG (issue / return history per resource)
+-- INVENTORY LOGS — audit trail of issue / return / maintenance
 -- ---------------------------------------------------------------------
 create table public.inventory_logs (
   id uuid primary key default uuid_generate_v4(),
   resource_id uuid not null references public.resources(id) on delete cascade,
   booking_id uuid references public.bookings(id),
-  action text not null check (action in ('issued', 'returned', 'maintenance_flagged', 'maintenance_cleared')),
+  action text not null
+    check (action in ('issued', 'returned', 'maintenance_flagged', 'maintenance_cleared')),
   actor_id uuid references public.users(id),
   notes text,
   created_at timestamptz not null default now()
 );
 
 -- ---------------------------------------------------------------------
--- RETURNS (teacher / patron resource return records)
+-- RETURNS
 -- ---------------------------------------------------------------------
 create table public.returns (
   id uuid primary key default uuid_generate_v4(),
-  booking_id uuid not null references public.bookings(id) on delete cascade,
-  resource_id uuid not null references public.resources(id),
-  returned_date date not null default current_date,
+  booking_id uuid references public.bookings(id) on delete cascade,
+  resource_id uuid references public.resources(id) on delete cascade,
+  returned_by uuid references public.users(id),
   condition text,
   comments text,
-  created_at timestamptz not null default now()
+  created_at timestamptz default now()
 );
 
 -- ---------------------------------------------------------------------
--- EMAILS (send log — what was sent, to whom, and delivery status)
+-- EMAILS — log of approval emails
 -- ---------------------------------------------------------------------
 create table public.emails (
   id uuid primary key default uuid_generate_v4(),
-  booking_id uuid references public.bookings(id),
+  booking_id uuid references public.bookings(id) on delete cascade,
   recipient_email text not null,
   subject text not null,
-  status text not null default 'sent' check (status in ('sent', 'failed')),
-  sent_at timestamptz not null default now()
+  body text,
+  attachment_url text,
+  status text default 'pending' check (status in ('pending', 'sent', 'failed')),
+  sent_at timestamptz,
+  created_at timestamptz default now()
+);
+
+-- ---------------------------------------------------------------------
+-- AUDIT LOGS — present in the live DB, not currently used by the app
+-- ---------------------------------------------------------------------
+create table public.audit_logs (
+  id uuid primary key default uuid_generate_v4(),
+  user_id uuid references public.users(id),
+  action text not null,
+  table_name text,
+  record_id uuid,
+  description text,
+  created_at timestamptz default now()
 );
 
 -- =====================================================================
--- BOOKING NUMBER GENERATOR
--- Format: SBMS-2026-000123
+-- FUNCTIONS & TRIGGERS
 -- =====================================================================
-create sequence if not exists booking_number_seq start 1;
 
+-- Booking number, format SBMS-2026-000123
 create or replace function public.generate_booking_number()
-returns text as $$
-declare
-  next_val int;
+returns text
+language plpgsql
+as $$
+declare next_val int;
 begin
   next_val := nextval('booking_number_seq');
   return 'SBMS-' || to_char(current_date, 'YYYY') || '-' || lpad(next_val::text, 6, '0');
 end;
-$$ language plpgsql;
+$$;
 
 create or replace function public.set_booking_number()
-returns trigger as $$
+returns trigger
+language plpgsql
+as $$
 begin
   if new.booking_number is null then
     new.booking_number := public.generate_booking_number();
   end if;
   return new;
 end;
-$$ language plpgsql;
+$$;
 
 create trigger trg_set_booking_number
   before insert on public.bookings
   for each row execute function public.set_booking_number();
 
--- Keep updated_at fresh
-create or replace function public.touch_updated_at()
-returns trigger as $$
+create or replace function public.update_updated_at_column()
+returns trigger
+language plpgsql
+as $$
 begin
-  new.updated_at := now();
+  new.updated_at = now();
   return new;
 end;
-$$ language plpgsql;
+$$;
 
-create trigger trg_bookings_touch before update on public.bookings
-  for each row execute function public.touch_updated_at();
-create trigger trg_master_lists_touch before update on public.master_lists
-  for each row execute function public.touch_updated_at();
-create trigger trg_requisitions_touch before update on public.requisitions
-  for each row execute function public.touch_updated_at();
+create trigger update_master_lists_updated_at
+  before update on public.master_lists
+  for each row execute function public.update_updated_at_column();
 
--- =====================================================================
--- ROW LEVEL SECURITY
--- =====================================================================
-alter table public.users enable row level security;
-alter table public.club_patrons enable row level security;
-alter table public.bookings enable row level security;
-alter table public.master_lists enable row level security;
-alter table public.master_list_students enable row level security;
-alter table public.requisitions enable row level security;
-alter table public.approvals enable row level security;
-alter table public.signatures enable row level security;
-alter table public.notifications enable row level security;
-alter table public.resources enable row level security;
-alter table public.inventory_logs enable row level security;
-alter table public.returns enable row level security;
+create trigger update_requisitions_updated_at
+  before update on public.requisitions
+  for each row execute function public.update_updated_at_column();
 
--- Users can read their own profile; admins read all
-create policy "users_select_own" on public.users
-  for select using (auth.uid() = id or exists (
-    select 1 from public.users u where u.id = auth.uid() and u.role = 'admin'
-  ));
-
-create policy "users_update_own" on public.users
-  for update using (auth.uid() = id);
-create policy "users_insert_own" on public.users
-  for insert with check (auth.uid() = id);
-
--- Club patrons manage their own profile row
-create policy "club_patrons_select_own" on public.club_patrons
-  for select using (auth.uid() = id);
-create policy "club_patrons_update_own" on public.club_patrons
-  for update using (auth.uid() = id);
-create policy "club_patrons_insert_own" on public.club_patrons
-  for insert with check (auth.uid() = id);
-
--- Bookings: patrons see their own; approvers/admin see all pending in their stage or everything
-create policy "bookings_select_own_or_staff" on public.bookings
-  for select using (
-    club_patron_id = auth.uid()
-    or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin'))
-  );
-
-create policy "bookings_insert_own" on public.bookings
-  for insert with check (club_patron_id = auth.uid() or booking_type = 'teacher');
-
-create policy "bookings_update_own_or_staff" on public.bookings
-  for update using (
-    club_patron_id = auth.uid()
-    or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin'))
-  );
-
--- Resources: readable by any authenticated user (availability must be visible), writes via staff only
-create policy "resources_select_all" on public.resources for select using (true);
-create policy "resources_write_staff" on public.resources
-  for all using (exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('admin','welfare_head')));
-
--- Notifications: users see their own only
-create policy "notifications_select_own" on public.notifications
-  for select using (user_id = auth.uid());
-create policy "notifications_update_own" on public.notifications
-  for update using (user_id = auth.uid());
-
--- Master lists / requisitions / approvals / signatures / returns / logs follow the parent booking
-create policy "master_lists_via_booking" on public.master_lists
-  for all using (exists (
-    select 1 from public.bookings b where b.id = master_lists.booking_id
-    and (b.club_patron_id = auth.uid() or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin')))
-  ));
-
-create policy "mls_students_via_booking" on public.master_list_students
-  for all using (exists (
-    select 1 from public.master_lists ml join public.bookings b on b.id = ml.booking_id
-    where ml.id = master_list_students.master_list_id
-    and (b.club_patron_id = auth.uid() or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin')))
-  ));
-
-create policy "requisitions_via_booking" on public.requisitions
-  for all using (exists (
-    select 1 from public.bookings b where b.id = requisitions.booking_id
-    and (b.club_patron_id = auth.uid() or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin')))
-  ));
-
-create policy "approvals_via_booking" on public.approvals
-  for all using (exists (
-    select 1 from public.bookings b where b.id = approvals.booking_id
-    and (b.club_patron_id = auth.uid() or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin')))
-  ));
-
-create policy "signatures_via_approval" on public.signatures
-  for all using (exists (
-    select 1 from public.approvals a join public.bookings b on b.id = a.booking_id
-    where a.id = signatures.approval_id
-    and (b.club_patron_id = auth.uid() or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin')))
-  ));
-
-create policy "returns_via_booking" on public.returns
-  for all using (exists (
-    select 1 from public.bookings b where b.id = returns.booking_id
-    and (b.club_patron_id = auth.uid() or exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('sm1','sm2','sm3','sm4','welfare_head','admin')))
-  ));
-
-create policy "inventory_logs_staff_only" on public.inventory_logs
-  for all using (exists (select 1 from public.users u where u.id = auth.uid() and u.role in ('admin','welfare_head')));
-
--- =====================================================================
--- SEED DATA — a starter set of resources so the app isn't empty on first run
--- =====================================================================
-insert into public.resources (resource_type, identifier, status, location) values
-  ('projector', 'Projector-01', 'available', 'AV Store'),
-  ('projector', 'Projector-02', 'available', 'AV Store'),
-  ('projector', 'Projector-03', 'available', 'AV Store'),
-  ('bus', 'Bus KCA 221A', 'available', 'Transport Bay'),
-  ('bus', 'Bus KCA 445B', 'available', 'Transport Bay'),
-  ('computer_lab', 'Computer Lab A', 'available', 'Main Block'),
-  ('computer_lab', 'Computer Lab B', 'available', 'ICT Wing');
-
--- =====================================================================
--- STORAGE BUCKET for signatures (run once — safe if it already exists)
--- =====================================================================
-insert into storage.buckets (id, name, public)
-values ('signatures', 'signatures', false)
-on conflict (id) do nothing;
-
--- =====================================================================
--- CREATE NEW USER TRIGGER (for Supabase Auth integration)
--- =====================================================================
+-- New auth account → public.users row (+ club_patrons row if a club name
+-- was given). Role is ALWAYS club_patron here; staff roles are set by an
+-- admin through /api/admin/users.
 create or replace function public.handle_new_user()
-returns trigger as $$
-declare
-  user_role text;
-  club_nm text;
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
 begin
-  user_role := coalesce(new.raw_user_meta_data->>'role', 'club_patron');
-  club_nm := new.raw_user_meta_data->>'club_name';
-
-  -- Insert profile row
-  insert into public.users (id, email, full_name, role, club_name)
+  insert into public.users (id, full_name, email, role, club_name)
   values (
     new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'club_name', 'User'),
     new.email,
-    coalesce(new.raw_user_meta_data->>'full_name', club_nm, ''),
-    user_role,
-    club_nm
+    'club_patron',
+    new.raw_user_meta_data->>'club_name'
   );
 
-  -- If the role is club_patron, insert into club_patrons as well
-  if user_role = 'club_patron' then
-    insert into public.club_patrons (id, club_name)
+  if new.raw_user_meta_data->>'club_name' is not null then
+    insert into public.club_patrons (id, club_name, patron_name)
     values (
       new.id,
-      coalesce(club_nm, '')
+      new.raw_user_meta_data->>'club_name',
+      coalesce(new.raw_user_meta_data->>'full_name', '')
     );
   end if;
 
   return new;
 end;
-$$ language plpgsql security definer;
+$$;
 
-create or replace trigger trg_on_auth_user_created
+create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- =====================================================================
+-- ROW LEVEL SECURITY
+-- =====================================================================
+
+-- Helpers (SECURITY DEFINER so policies don't recurse into RLS)
+create or replace function public.current_user_role()
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select role from public.users where id = auth.uid()
+$$;
+
+create or replace function public.is_staff()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select coalesce(
+    public.current_user_role() in ('admin','sm1','sm2','sm3','sm4','welfare_head'),
+    false
+  )
+$$;
+
+create or replace function public.owns_booking(p_booking_id uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.bookings
+    where id = p_booking_id and club_patron_id = auth.uid()
+  )
+$$;
+
+create or replace function public.owns_master_list(p_master_list_id uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.master_lists ml
+    join public.bookings b on b.id = ml.booking_id
+    where ml.id = p_master_list_id and b.club_patron_id = auth.uid()
+  )
+$$;
+
+alter table public.users                enable row level security;
+alter table public.club_patrons         enable row level security;
+alter table public.teachers             enable row level security;
+alter table public.resources            enable row level security;
+alter table public.inventory            enable row level security;
+alter table public.bookings             enable row level security;
+alter table public.master_lists         enable row level security;
+alter table public.master_list_students enable row level security;
+alter table public.requisitions         enable row level security;
+alter table public.approvals            enable row level security;
+alter table public.signatures           enable row level security;
+alter table public.notifications        enable row level security;
+alter table public.inventory_logs       enable row level security;
+alter table public.returns              enable row level security;
+alter table public.emails               enable row level security;
+alter table public.audit_logs           enable row level security;
+
+-- users
+create policy users_select on public.users
+  for select to authenticated
+  using (id = auth.uid() or public.current_user_role() = 'admin');
+create policy users_update_own on public.users
+  for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+revoke update on public.users from anon, authenticated;
+grant update (full_name, club_name, avatar_url, phone) on public.users to authenticated;
+
+-- club_patrons
+create policy club_patrons_select on public.club_patrons
+  for select to authenticated using (id = auth.uid() or public.is_staff());
+create policy club_patrons_insert_own on public.club_patrons
+  for insert to authenticated with check (id = auth.uid());
+create policy club_patrons_update_own on public.club_patrons
+  for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+-- resources
+create policy resources_select on public.resources
+  for select to authenticated using (true);
+
+-- bookings (no UPDATE/DELETE for users — server-side only)
+create policy bookings_select on public.bookings
+  for select to authenticated
+  using (club_patron_id = auth.uid() or public.is_staff());
+create policy bookings_insert_own on public.bookings
+  for insert to authenticated
+  with check (
+    club_patron_id = auth.uid()
+    and booking_type = 'club_function'
+    and status = 'pending'
+    and pdf_path is null
+    and teacher_id is null
+  );
+
+-- master lists, students, requisitions
+create policy master_lists_select on public.master_lists
+  for select to authenticated using (public.owns_booking(booking_id) or public.is_staff());
+create policy master_lists_insert_own on public.master_lists
+  for insert to authenticated with check (public.owns_booking(booking_id));
+create policy master_lists_update_own on public.master_lists
+  for update to authenticated
+  using (public.owns_booking(booking_id)) with check (public.owns_booking(booking_id));
+
+create policy mls_select on public.master_list_students
+  for select to authenticated using (public.owns_master_list(master_list_id) or public.is_staff());
+create policy mls_insert_own on public.master_list_students
+  for insert to authenticated with check (public.owns_master_list(master_list_id));
+create policy mls_update_own on public.master_list_students
+  for update to authenticated
+  using (public.owns_master_list(master_list_id)) with check (public.owns_master_list(master_list_id));
+create policy mls_delete_own on public.master_list_students
+  for delete to authenticated using (public.owns_master_list(master_list_id));
+
+create policy requisitions_select on public.requisitions
+  for select to authenticated using (public.owns_booking(booking_id) or public.is_staff());
+create policy requisitions_insert_own on public.requisitions
+  for insert to authenticated with check (public.owns_booking(booking_id));
+create policy requisitions_update_own on public.requisitions
+  for update to authenticated
+  using (public.owns_booking(booking_id)) with check (public.owns_booking(booking_id));
+
+-- approvals (read-only; decisions written server-side)
+create policy approvals_select on public.approvals
+  for select to authenticated using (public.owns_booking(booking_id) or public.is_staff());
+
+-- notifications
+create policy notifications_select_own on public.notifications
+  for select to authenticated using (user_id = auth.uid());
+create policy notifications_update_own on public.notifications
+  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- emails
+create policy emails_select on public.emails
+  for select to authenticated
+  using (public.owns_booking(booking_id) or public.current_user_role() = 'admin');
+
+-- signatures, teachers, returns, inventory, inventory_logs, audit_logs:
+-- no policies → service-role only.
+
+-- =====================================================================
+-- STORAGE
+-- =====================================================================
+insert into storage.buckets (id, name, public) values
+  ('avatars',    'avatars',    true),   -- profile pictures
+  ('documents',  'documents',  false),  -- approved PDFs (student data) — signed URLs only
+  ('signatures', 'signatures', false)   -- approver signatures — server only
+on conflict (id) do update set public = excluded.public;
+
+create policy "Authenticated users can view avatars" on storage.objects
+  for select to authenticated using (bucket_id = 'avatars');
+create policy "Users can upload own avatar" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "Users can update own avatar" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "Users can delete own avatar" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);

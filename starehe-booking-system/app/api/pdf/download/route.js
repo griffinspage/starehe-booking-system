@@ -27,6 +27,9 @@ export async function GET(request) {
     // --------------------------------------------------
     const { searchParams } = new URL(request.url);
     const bookingId = searchParams.get('bookingId');
+    // ?share=1 issues a longer-lived link for sending on WhatsApp, so
+    // recipients can still open it after a few minutes.
+    const isShareLink = searchParams.get('share') === '1';
 
     if (!bookingId) {
       return NextResponse.json(
@@ -74,9 +77,10 @@ export async function GET(request) {
     }
 
     // --------------------------------------------------
-    // 6. Make sure booking is approved
+    // 6. Make sure booking is approved ('completed' = approved and the
+    //    resource has since been returned — the PDF is still valid)
     // --------------------------------------------------
-    if (booking.status !== 'approved') {
+    if (!['approved', 'completed'].includes(booking.status)) {
       return NextResponse.json(
         { error: 'The booking has not been fully approved yet.' },
         { status: 403 }
@@ -91,7 +95,7 @@ export async function GET(request) {
         .from('documents')
         .createSignedUrl(
           booking.pdf_path,
-          60 * 5
+          isShareLink ? 60 * 60 * 24 * 7 : 60 * 5 // 7 days : 5 minutes
         );
 
     if (signedUrlError || !signedUrlData?.signedUrl) {

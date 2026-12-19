@@ -60,7 +60,10 @@ export async function middleware(request) {
     pathname.startsWith('/patron/login') ||
     pathname.startsWith('/patron/signup') ||
     pathname.startsWith('/patron/forgot-password') ||
-    pathname.startsWith('/patron/reset-password');
+    pathname.startsWith('/patron/reset-password') ||
+    // Teacher bookings need no account (page + its API route)
+    pathname.startsWith('/teacher-booking') ||
+    pathname.startsWith('/api/bookings/teacher');
 
   if (isPublic) {
     return response;

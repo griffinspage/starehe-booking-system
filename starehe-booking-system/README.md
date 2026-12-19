@@ -1,106 +1,81 @@
 # Starehe Booking Management System
 
-A Next.js (App Router, JavaScript) app that digitizes booking of projectors,
-school buses and computer laboratories, with a full club-function approval
-workflow. Built for Antigravity IDE.
+A Next.js 14 (App Router, JavaScript) + Supabase app that digitizes booking of
+projectors, school buses and computer laboratories, and runs the club-function
+approval workflow for the Student Welfare Office.
 
-## What's built so far (Phase 1)
+## Users and roles
 
-- Full project scaffold — every folder from the spec (`app/`, `components/`,
-  `lib/`, `hooks/`, `utils/`, `services/`, `context/`, `database/`, `emails/`,
-  `pdf/`, `middleware/`).
-- Complete Supabase schema — every table (`users`, `teachers`, `club_patrons`,
-  `resources`, `bookings`, `master_lists`, `master_list_students`,
-  `requisitions`, `approvals`, `signatures`, `notifications`,
-  `inventory_logs`, `returns`, `emails`), triggers for auto-generated booking
-  numbers, and Row Level Security policies. See `database/schema.sql`.
-- Design system — navy/white/gray light theme, no gradients, in
-  `tailwind.config.js` + `app/globals.css`, plus a reusable UI kit
-  (`Button`, `Input`, `Textarea`, `Select`, `Checkbox`, `Card`, `StatCard`,
-  `StatusBadge`).
-- Landing page with the Club Patron Yes/No gate.
-- **Teacher Booking flow** (no login): form + validation + API route
-  (`app/api/bookings/teacher/route.js`) that finds an available resource,
-  creates the booking, updates inventory, and logs it.
-- **Club Patron auth**: signup, login, middleware route protection for
-  `/patron`, `/approvals`, `/admin`.
-- **Club Patron Dashboard**: live stat cards (total/pending/approved/rejected,
-  resource availability) and an upcoming-events list, pulled from Supabase.
-- **Book Resource page**: the three-day validation rule (blocks submission
-  with a red alert if the function is <3 days away), resource picker,
-  API route that also seeds the 5-stage approval chain (SM1→SM2→SM3→SM4→
-  Welfare Head) for every new club function.
+| Role | Access | What they do |
+|---|---|---|
+| Teacher | No account | Quick-book a projector or computer lab (`/teacher-booking`) |
+| `club_patron` | Self sign-up | Book club functions, fill Master List + Requisition, track status, download the approved PDF |
+| `sm1`–`sm4`, `welfare_head` | Created by admin | Review, flag students, sign and approve/reject in strict order |
+| `admin` | Created by admin | Users & roles, clubs, resources, returns/maintenance, inventory logs, reports |
 
-## Phase 2 — done
+## Workflows
 
-- **Master List page** (`app/patron/(dashboard)/master-list/page.js`) — header
-  fields, a full Handsontable spreadsheet (add rows, delete rows, copy/paste,
-  undo/redo, dropdown attendance column), reserved signature blocks for all
-  5 approvers, Save Draft / Continue. Backed by
-  `app/api/master-list/route.js` (header upsert) and
-  `app/api/master-list/students/route.js` (bulk row save).
-- **Requisition Form page** (`app/patron/(dashboard)/requisition/page.js`) —
-  all 8 checkboxes, conditional "Other" description, requirements textarea,
-  estimated students, departure/return time, special notes, Welfare Head
-  signature block. Backed by `app/api/requisition/route.js`. Submitting
-  fires a `pending_approval` notification to SM1 to kick off the chain.
-- Flow is now fully connected: Book Resource → Master List → Requisition →
-  My Bookings, with `bookingId` threaded through the URL at every step.
+**Teacher booking** — form → `api/bookings/teacher` picks the first available
+resource of that type, creates an auto-approved booking, marks the resource
+`booked`, and logs `issued` in `inventory_logs`.
 
-## Not yet built (Phase 3+ — tell me which to build next)
+**Club function**
+1. *Book Resource* — enforces the three-day rule (client and server). Creates
+   the booking (`pending`, auto-numbered `SBMS-YYYY-NNNNNN`), a draft Master
+   List, and five approval rows: SM1 → SM2 → SM3 → SM4 → Welfare Head.
+2. *Master List* — Handsontable grid of attending students.
+3. *Requisition* — resource checkboxes, times, notes. Submitting notifies SM1.
+4. *Approvals* — each approver only sees bookings where every earlier stage is
+   approved. They can flag students (academic/discipline) and must draw a
+   signature to approve. A rejection at any stage rejects the booking.
+5. *Final approval* (Welfare Head) — booking becomes `approved`; a PDF (cover, master list, requisition, all signatures) is
+   generated into the private `documents` bucket and emailed to the patron.
+   This happens before the approval request returns (a few seconds); a
+   failure doesn't undo the approval. The patron is notified of success or
+   failure and can download or share (WhatsApp, 7-day link) the PDF.
 
-- Approval workflow pages for SM1–SM4 and Welfare Head, with signature pad
-- PDF generation (cover page, master list, requisition, signatures)
-- Email sending on approval (Nodemailer + template)
-- WhatsApp share button
-- My Bookings (search/filter/sort), Notifications, Inventory, Profile pages
-- Admin dashboard (users, clubs, resources, reports with charts, returns, logs)
-- Resource return flow
-
-I built this in a scaffolded, working core first rather than guessing at
-every screen at once — that's the part most likely to have subtle bugs if
-rushed. Tell me "continue" (or name a specific module, e.g. "build the
-Master List spreadsheet next") and I'll keep going in the same architecture.
+**Returns** — the patron records the return and its condition. `damaged` puts
+the resource into `maintenance` until an admin clears it.
 
 ## Setup
 
-1. **Install dependencies**
-   ```bash
-   npm install
-   ```
+1. `npm install`
+2. Create a Supabase project and run **`database/schema.sql`** in the SQL
+   Editor (fresh project only — for an existing database run the files in
+   `database/migrations/` in date order instead).
+3. Create `.env.local` with:
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (server-only, never expose to the browser)
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
+   - `NEXT_PUBLIC_SCHOOL_NAME` (optional)
+4. `npm run dev` → http://localhost:3000
+5. Sign up once, then in the SQL Editor promote that account to admin:
+   `update public.users set role = 'admin' where email = '<your email>';`
+   From then on create staff accounts from **Admin → Users**.
 
-2. **Create a Supabase project** at https://supabase.com, then in the SQL
-   Editor run the entire contents of `database/schema.sql`.
+## Security model
 
-3. **Copy environment variables**
-   ```bash
-   cp .env.local.example .env.local
-   ```
-   Fill in:
-   - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` — from
-     Supabase → Project Settings → API.
-   - `SUPABASE_SERVICE_ROLE_KEY` — same page, the **service_role** secret
-     (server-only, never expose to the browser).
-   - SMTP settings for email (Phase 2).
+- The browser uses the public anon key, so **Row Level Security is the real
+  access control**. Patrons can read/write only their own bookings, master
+  lists and requisitions; staff can read them; nobody can change their own
+  role (column-level grants) and sign-up always creates a `club_patron`.
+- Everything privileged — approval decisions, signatures, PDF/email, admin
+  actions, teacher bookings, returns — runs in API routes with the
+  service-role client (`lib/supabase/admin.js`) after checking the caller.
+- `documents` and `signatures` buckets are private; PDFs are served through
+  short-lived signed URLs from `api/pdf/download`.
+- `api/pdf/generate` and `api/email/send` only accept `welfare_head`/`admin`
+  sessions (the decide route forwards the Welfare Head's cookie).
 
-4. **Run the dev server**
-   ```bash
-   npm run dev
-   ```
-   Visit http://localhost:3000
+## Code map
 
-## Architecture notes
-
-- `lib/supabase/client.js` — browser client (Client Components).
-- `lib/supabase/server.js` — server client that reads the auth cookie
-  (Server Components, Route Handlers).
-- `lib/supabase/admin.js` — service-role client for privileged writes
-  (teacher bookings, which have no logged-in user). Server-only, never
-  import this into a `'use client'` file.
-- `middleware.js` — protects `/patron`, `/approvals`, `/admin` by role.
-- `utils/validation.js` — every Zod schema, plus `validateThreeDayRule()`
-  used by both the client (instant red alert) and the API route (so the
-  rule can't be bypassed by calling the API directly).
-- Route groups `app/patron/(auth)` and `app/patron/(dashboard)` — the auth
-  pages (signup/login) intentionally have no sidebar; the dashboard pages
-  share `(dashboard)/layout.js`, which renders the sidebar.
+- `lib/supabase/client.js` — browser client · `server.js` — cookie-aware server
+  client · `admin.js` — service-role client (server only)
+- `lib/auth.js` — `requireRole()` helper for API routes
+- `middleware.js` — session refresh + role-based page protection
+- `utils/validation.js` — Zod schemas and `validateThreeDayRule()`
+- `app/api/**` — route handlers (see header comment in each file)
+- `pdf/ApprovedFunctionDocument.js` — PDF layout · `emails/` — SMTP transport
+  and templates
+- `database/schema.sql` — full schema · `database/migrations/` — changes to
+  apply to an existing database

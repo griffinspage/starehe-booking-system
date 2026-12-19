@@ -1,4 +1,5 @@
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 // app/api/pdf/generate/route.js
 // POST { bookingId, sendEmail }
@@ -10,9 +11,19 @@ import { renderToBuffer } from '@react-pdf/renderer';
 import React from 'react';
 import { createAdminClient } from '@/lib/supabase/admin';
 import ApprovedFunctionDocument from '@/pdf/ApprovedFunctionDocument';
+import { requireRole } from '@/lib/auth';
+
+// Normally called by /api/approvals/decide (forwarding the Welfare Head's
+// session cookie) after final approval; admins may also trigger it.
+const ALLOWED_ROLES = ['welfare_head', 'admin'];
 
 export async function POST(request) {
   try {
+    const auth = await requireRole(ALLOWED_ROLES);
+    if (auth.error) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
     const { bookingId, sendEmail = false } = await request.json();
 
     if (!bookingId) {
@@ -267,6 +278,9 @@ export async function POST(request) {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              // Forward the caller's session; without it the middleware
+              // redirects this request to the login page.
+              Cookie: request.headers.get('cookie') || '',
             },
             body: JSON.stringify({
               bookingId,
@@ -328,14 +342,15 @@ export async function POST(request) {
     // --------------------------------------------------
     // 11. Normal PDF generation without email
     // --------------------------------------------------
-    const { data: publicUrlData } = admin.storage
+    // The documents bucket is private, so hand back a short-lived signed link.
+    const { data: signedUrlData } = await admin.storage
       .from('documents')
-      .getPublicUrl(path);
+      .createSignedUrl(path, 60 * 5);
 
     return NextResponse.json({
       status: 'success',
       path,
-      publicUrl: publicUrlData?.publicUrl,
+      signedUrl: signedUrlData?.signedUrl,
       emailStatus: 'not_requested',
     });
   } catch (error) {

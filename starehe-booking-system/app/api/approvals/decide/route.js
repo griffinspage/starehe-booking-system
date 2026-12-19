@@ -1,11 +1,13 @@
 export const dynamic = 'force-dynamic';
+// Final approval waits for PDF generation + email (a few seconds).
+export const maxDuration = 60;
 
 // app/api/approvals/decide/route.js
 // POST — records an approval/rejection, stores the signature,
-// and on final approval starts PDF generation + email delivery
-// in the background.
+// and on final approval generates the PDF + sends the email
+// before responding.
 
-import { NextResponse, after } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -373,162 +375,95 @@ export async function POST(request) {
       }
 
       // --------------------------------------------------
-      // 7. PDF + EMAIL PROCESSING IN THE BACKGROUND
+      // 7. PDF + EMAIL PROCESSING
       // --------------------------------------------------
       //
-      // The approval has already been saved and the booking
-      // has already been marked as approved above.
+      // The approval is already saved and the booking is
+      // already marked approved above, so a PDF/email failure
+      // does not undo the approval — the patron is notified
+      // instead.
       //
-      // We do NOT wait for PDF generation or email delivery.
-      // The browser receives the successful approval response
-      // immediately while this processing continues.
+      // This runs before responding (a few seconds). Next 14
+      // has no after() API, and un-awaited work can be killed
+      // on serverless hosts such as Vercel once the response
+      // is sent.
 
-      const origin =
-        request.nextUrl.origin;
+      const origin = request.nextUrl.origin;
+      const functionLabel = `"${booking.function_name || 'Your function'}"`;
 
-      after(async () => {
-        try {
-          const pdfResponse =
-            await fetch(
-              `${origin}/api/pdf/generate`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type':
-                    'application/json',
-                  Cookie:
-                    request.headers.get(
-                      'cookie'
-                    ) || '',
-                },
-                body: JSON.stringify({
-                  bookingId,
-                  sendEmail: true,
-                }),
-                cache: 'no-store',
-              }
-            );
-
-          let pdfResult = {};
-
-          try {
-            pdfResult =
-              await pdfResponse.json();
-          } catch {
-            pdfResult = {};
-          }
-
-          // --------------------------------------------------
-          // Background PDF/email failure
-          // --------------------------------------------------
-
-          if (
-            !pdfResponse.ok ||
-            pdfResult.status !==
-              'success' ||
-            pdfResult.emailStatus !==
-              'sent'
-          ) {
-            console.error(
-              'Background PDF/email processing failed:',
-              pdfResult
-            );
-
-            if (
-              booking?.club_patron_id
-            ) {
-              await admin
-                .from('notifications')
-                .insert({
-                  user_id:
-                    booking.club_patron_id,
-                  booking_id:
-                    bookingId,
-                  type:
-                    'approval_processing_failed',
-                  message:
-                    `"${booking.function_name || 'Your function'}" ` +
-                    `was approved, but the final PDF/email ` +
-                    `processing failed. Please contact the Student Welfare Office.`,
-                });
-            }
-
-            return;
-          }
-
-          // --------------------------------------------------
-          // PDF + EMAIL COMPLETED SUCCESSFULLY
-          // --------------------------------------------------
-
-          if (
-            booking?.club_patron_id
-          ) {
-            await admin
-              .from('notifications')
-              .insert({
-                user_id:
-                  booking.club_patron_id,
-                booking_id:
-                  bookingId,
-                type:
-                  'booking_approved',
-                message:
-                  `"${booking.function_name || 'Your function'}" ` +
-                  `has been fully approved. Your signed PDF ` +
-                  `has been generated and the approval email ` +
-                  `was sent successfully.`,
-              });
-          }
-
-          console.log(
-            'Background PDF/email processing completed successfully:',
-            {
-              bookingId,
-              pdfPath:
-                pdfResult.path,
-              recipient:
-                pdfResult.recipient,
-            }
-          );
-        } catch (error) {
-          console.error(
-            'Background PDF/email processing error:',
-            error
-          );
-
-          if (
-            booking?.club_patron_id
-          ) {
-            await admin
-              .from('notifications')
-              .insert({
-                user_id:
-                  booking.club_patron_id,
-                booking_id:
-                  bookingId,
-                type:
-                  'approval_processing_failed',
-                message:
-                  `"${booking.function_name || 'Your function'}" ` +
-                  `was approved, but the final PDF/email ` +
-                  `processing failed. Please contact the Student Welfare Office.`,
-              });
-          }
+      const notifyPatron = async (type, message) => {
+        if (!booking?.club_patron_id) return;
+        const { error: notifyError } = await admin
+          .from('notifications')
+          .insert({
+            user_id: booking.club_patron_id,
+            booking_id: bookingId,
+            type,
+            message,
+          });
+        if (notifyError) {
+          console.error('Failed to notify patron:', notifyError);
         }
-      });
+      };
+
+      let processingSucceeded = false;
+
+      try {
+        const pdfResponse = await fetch(`${origin}/api/pdf/generate`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            // The PDF route only accepts welfare_head/admin sessions.
+            Cookie: request.headers.get('cookie') || '',
+          },
+          body: JSON.stringify({ bookingId, sendEmail: true }),
+          cache: 'no-store',
+        });
+
+        let pdfResult = {};
+        try {
+          pdfResult = await pdfResponse.json();
+        } catch {
+          pdfResult = {};
+        }
+
+        processingSucceeded =
+          pdfResponse.ok &&
+          pdfResult.status === 'success' &&
+          pdfResult.emailStatus === 'sent';
+
+        if (!processingSucceeded) {
+          console.error('PDF/email processing failed:', pdfResult);
+        }
+      } catch (error) {
+        console.error('PDF/email processing error:', error);
+      }
+
+      if (processingSucceeded) {
+        await notifyPatron(
+          'booking_approved',
+          `${functionLabel} has been fully approved. Your signed PDF ` +
+            `has been generated and the approval email was sent successfully.`
+        );
+      } else {
+        await notifyPatron(
+          'approval_processing_failed',
+          `${functionLabel} was approved, but the final PDF/email ` +
+            `processing failed. Please contact the Student Welfare Office.`
+        );
+      }
 
       // --------------------------------------------------
-      // 8. APPROVAL SUCCESS — BACKGROUND PROCESSING CONTINUES
+      // 8. APPROVAL SUCCESS
       // --------------------------------------------------
 
       return NextResponse.json({
         status: 'approved',
-        message:
-          'Approval successful. The approved PDF and email are being processed in the background.',
-        pdfStatus:
-          'processing',
-        emailStatus:
-          'processing',
+        message: processingSucceeded
+          ? 'Approval successful. The approved PDF was generated and emailed to the patron.'
+          : 'Approval saved, but the PDF/email could not be completed. The patron has been notified.',
+        pdfStatus: processingSucceeded ? 'sent' : 'failed',
+        emailStatus: processingSucceeded ? 'sent' : 'failed',
       });
     }
 

@@ -8,9 +8,19 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTransport } from '@/emails/transport';
 import { functionApprovedTemplate } from '@/emails/FunctionApprovedTemplate';
+import { requireRole } from '@/lib/auth';
+
+// Called by /api/pdf/generate (which forwards the Welfare Head's session);
+// admins may also call it directly.
+const ALLOWED_ROLES = ['welfare_head', 'admin'];
 
 export async function POST(request) {
   try {
+    const auth = await requireRole(ALLOWED_ROLES);
+    if (auth.error) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
     const { bookingId, pdfPath } = await request.json();
 
     if (!bookingId) {
@@ -151,6 +161,7 @@ export async function POST(request) {
         recipient_email: patron.email,
         subject,
         status: 'sent',
+        sent_at: new Date().toISOString(),
       });
 
     if (emailLogError) {

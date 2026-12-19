@@ -6,6 +6,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export async function GET(request) {
   const supabase = await createClient();
@@ -85,8 +86,11 @@ export async function POST(request) {
     }
 
     // Once submitted, this booking is ready for the approval chain — notify the first approver.
+    // Patrons can't read other users or write their notifications under RLS,
+    // so this system step uses the service-role client.
     if (submit) {
-      const { data: sm1Users } = await supabase
+      const admin = createAdminClient();
+      const { data: sm1Users } = await admin
         .from('users')
         .select('id')
         .eq('role', 'sm1');
@@ -98,7 +102,7 @@ export async function POST(request) {
           type: 'pending_approval',
           message: 'A new club function is awaiting your approval.',
         }));
-        await supabase.from('notifications').insert(notifications);
+        await admin.from('notifications').insert(notifications);
       }
     }
 

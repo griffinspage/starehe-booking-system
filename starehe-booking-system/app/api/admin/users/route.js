@@ -29,7 +29,8 @@ export async function GET() {
   const check = await requireAdmin(supabase);
   if (check.error) return NextResponse.json({ error: check.error }, { status: check.status });
 
-  const { data, error } = await supabase.from('users').select('*').order('created_at', { ascending: false });
+  const admin = createAdminClient();
+  const { data, error } = await admin.from('users').select('*').order('created_at', { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   return NextResponse.json({ users: data || [] });
@@ -55,14 +56,6 @@ export async function POST(request) {
 
   const admin = createAdminClient();
 
-  console.log("Testing Admin API...");
-
-const { data: usersTest, error: usersTestError } =
-  await admin.auth.admin.listUsers();
-
-console.log("LIST USERS RESULT:", usersTest);
-console.log("LIST USERS ERROR:", usersTestError);
-
   // 1. Create the actual auth account (pre-confirmed, so they can log in right away
   //    without waiting on a confirmation email — appropriate for staff accounts an
   //    admin is setting up on someone else's behalf).
@@ -77,19 +70,8 @@ console.log("LIST USERS ERROR:", usersTestError);
   },
 });
 
-console.log("========== CREATE USER ==========");
-console.dir(authData, { depth: null });
-console.dir(authError, { depth: null });
-
-if (authError) {
-  console.log("name:", authError.name);
-  console.log("message:", authError.message);
-  console.log("status:", authError.status);
-  console.log("code:", authError.code);
-  console.log("stack:", authError.stack);
-}
-
   if (authError) {
+    console.error('Create user failed:', authError.message);
     return NextResponse.json({ error: authError.message }, { status: 400 });
   }
 

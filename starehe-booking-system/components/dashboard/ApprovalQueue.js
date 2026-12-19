@@ -53,7 +53,12 @@ function ApprovalRow({ approval, onDecided }) {
         return;
       }
 
-      toast.success(decision === 'approved' ? 'Approved and signed.' : 'Rejected.');
+      if (data.pdfStatus === 'failed') {
+        // Final approval saved, but the PDF/email step failed
+        toast.error(data.message || 'Approved, but the PDF/email could not be completed.');
+      } else {
+        toast.success(decision === 'approved' ? 'Approved and signed.' : 'Rejected.');
+      }
       onDecided(approval.id);
     } catch (err) {
       console.error(err);

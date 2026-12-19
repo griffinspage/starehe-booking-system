@@ -8,7 +8,6 @@ import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
 import Select from '@/components/ui/Select';
 import WhatsAppShareButton from '@/components/dashboard/WhatsAppShareButton';
-import { createClient } from '@/lib/supabase/client';
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -75,19 +74,16 @@ export default function MyBookingsPage() {
       toast.error('PDF not generated yet — it appears once the Welfare Head approves.');
       return;
     }
-    const supabase = createClient();
-    const { data, error } = await supabase.storage.from('documents').createSignedUrl(booking.pdf_path, 60);
-    if (error || !data) {
+    const url = await fetchPdfUrl(booking.id);
+    if (!url) {
       toast.error('Could not fetch the PDF link.');
       return;
     }
-    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   async function getPdfUrl(booking) {
-    const supabase = createClient();
-    const { data } = await supabase.storage.from('documents').createSignedUrl(booking.pdf_path, 300);
-    return data?.signedUrl;
+    return fetchPdfUrl(booking.id, { share: true });
   }
 
   return (
@@ -147,7 +143,7 @@ export default function MyBookingsPage() {
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <StatusBadge status={b.status} />
-                  {b.status === 'approved' && b.pdf_path && (
+                  {['approved', 'completed'].includes(b.status) && b.pdf_path && (
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => downloadPdf(b)}
@@ -166,6 +162,21 @@ export default function MyBookingsPage() {
       )}
     </div>
   );
+}
+
+// The documents bucket is private: signed links come from the server route,
+// which checks the booking belongs to the logged-in patron.
+async function fetchPdfUrl(bookingId, { share = false } = {}) {
+  try {
+    const params = new URLSearchParams({ bookingId });
+    if (share) params.set('share', '1');
+    const res = await fetch(`/api/pdf/download?${params}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.url || null;
+  } catch {
+    return null;
+  }
 }
 
 function ShareButtonAsync({ booking, getPdfUrl }) {
