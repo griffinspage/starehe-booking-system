@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { LuUndo2, LuCircleCheck, LuWrench } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 export default function ApproveReturnsPage() {
   const [resources, setResources] = useState([]);
@@ -69,7 +70,7 @@ export default function ApproveReturnsPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : resources.length === 0 ? (
         <Card>
           <p className="py-8 text-center text-sm text-ink-faint">Nothing needs your attention right now.</p>

@@ -3,12 +3,16 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { LuClipboardList, LuPenLine } from 'react-icons/lu';
+import Link from 'next/link';
+import { LuClipboardList, LuPenLine, LuUsers, LuClock, LuTriangleAlert, LuLink } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Checkbox from '@/components/ui/Checkbox';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import TimePicker from '@/components/ui/TimePicker';
+import BrandLoader from '@/components/brand/BrandLoader';
+import { formatTime12h } from '@/utils/time';
 
 const RESOURCE_CHECKS = [
   { key: 'needsBus', label: 'Bus' },
@@ -28,6 +32,8 @@ function RequisitionContent() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // Read-only values mirrored from the master list
+  const [autofill, setAutofill] = useState({ studentCount: 0, departureTime: null });
   const [form, setForm] = useState({
     needsBus: false,
     needsFood: false,
@@ -39,8 +45,6 @@ function RequisitionContent() {
     needsOther: false,
     otherDescription: '',
     requirementsDescription: '',
-    estimatedStudents: '',
-    departureTime: '',
     returnTime: '',
     specialNotes: '',
   });
@@ -52,8 +56,9 @@ function RequisitionContent() {
     }
     async function load() {
       try {
-        const res = await fetch(`/api/requisition?bookingId=${bookingId}`);
+        const res = await fetch(`/api/requisition?bookingId=${encodeURIComponent(bookingId)}`);
         const data = await res.json();
+        if (data.autofill) setAutofill(data.autofill);
         if (data.requisition) {
           const r = data.requisition;
           setForm({
@@ -67,9 +72,7 @@ function RequisitionContent() {
             needsOther: r.needs_other,
             otherDescription: r.other_description || '',
             requirementsDescription: r.requirements_description || '',
-            estimatedStudents: r.estimated_students || '',
-            departureTime: r.departure_time || '',
-            returnTime: r.return_time || '',
+            returnTime: (r.return_time || '').slice(0, 5),
             specialNotes: r.special_notes || '',
           });
         }
@@ -116,8 +119,16 @@ function RequisitionContent() {
   }
 
   async function handleContinue() {
-    if (!form.requirementsDescription) {
+    if (autofill.studentCount === 0 || !autofill.departureTime) {
+      toast.error('Complete the master list first — it needs students and a departure time.');
+      return;
+    }
+    if (!form.requirementsDescription.trim()) {
       toast.error('Describe your requirements before continuing.');
+      return;
+    }
+    if (!form.returnTime) {
+      toast.error('Choose a return time (with AM or PM) before continuing.');
       return;
     }
     const ok = await save(true);
@@ -141,7 +152,10 @@ function RequisitionContent() {
     );
   }
 
-  if (loading) return <p className="text-sm text-ink-muted">Loading requisition form…</p>;
+  if (loading) return <BrandLoader label="Loading requisition form" />;
+
+  const masterListHref = `/patron/master-list?bookingId=${encodeURIComponent(bookingId)}`;
+  const masterListIncomplete = autofill.studentCount === 0 || !autofill.departureTime;
 
   return (
     <div>
@@ -178,26 +192,49 @@ function RequisitionContent() {
           onChange={(e) => setForm({ ...form, requirementsDescription: e.target.value })}
         />
 
-        <Input
-          type="number"
-          min="1"
-          label="Estimated Number of Students"
-          value={form.estimatedStudents}
-          onChange={(e) => setForm({ ...form, estimatedStudents: e.target.value })}
-        />
+        <div className="rounded-xl border border-navy-100 bg-navy-50/40 p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-navy-700">
+              <LuLink className="h-3.5 w-3.5" /> Filled in from your master list
+            </p>
+            <Link href={masterListHref} className="text-xs font-semibold text-navy-600 hover:underline">
+              Edit master list
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-border bg-white px-4 py-3">
+              <p className="label mb-1">Number of Students</p>
+              <p className="flex items-center gap-2 text-lg font-semibold text-ink">
+                <LuUsers className="h-4 w-4 text-navy-600" />
+                {autofill.studentCount > 0 ? autofill.studentCount : '—'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-white px-4 py-3">
+              <p className="label mb-1">Departure Time</p>
+              <p className="flex items-center gap-2 text-lg font-semibold text-ink">
+                <LuClock className="h-4 w-4 text-navy-600" />
+                {formatTime12h(autofill.departureTime)}
+              </p>
+            </div>
+          </div>
+          {masterListIncomplete && (
+            <p className="mt-3 flex items-start gap-1.5 text-xs font-medium text-amber-800">
+              <LuTriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {autofill.studentCount === 0 && !autofill.departureTime
+                ? 'Add students and a departure time to the master list first.'
+                : autofill.studentCount === 0
+                ? 'Add the attending students to the master list first.'
+                : 'Set the departure time on the master list first.'}
+            </p>
+          )}
+        </div>
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <Input
-            type="time"
-            label="Departure Time"
-            value={form.departureTime}
-            onChange={(e) => setForm({ ...form, departureTime: e.target.value })}
-          />
-          <Input
-            type="time"
+        <div className="sm:max-w-sm">
+          <TimePicker
             label="Return Time"
             value={form.returnTime}
-            onChange={(e) => setForm({ ...form, returnTime: e.target.value })}
+            onChange={(v) => setForm((f) => ({ ...f, returnTime: v }))}
+            hint="When the students are expected back at school."
           />
         </div>
 
@@ -235,7 +272,7 @@ function RequisitionContent() {
 
 export default function RequisitionPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-ink-muted">Loading…</p>}>
+    <Suspense fallback={<BrandLoader label="Loading requisition form" />}>
       <RequisitionContent />
     </Suspense>
   );

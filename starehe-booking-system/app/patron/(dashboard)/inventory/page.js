@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const TYPE_META = {
   projector: { label: 'Projectors', icon: LuProjector },
@@ -127,7 +128,7 @@ export default function InventoryPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : (
         <>
           {heldBookings.length > 0 && (

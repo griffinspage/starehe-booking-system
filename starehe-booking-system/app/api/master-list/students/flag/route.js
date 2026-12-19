@@ -52,6 +52,25 @@ export async function PATCH(request) {
       };
 
   const adminSupabase = createAdminClient();
+
+  // Flags may only change while the booking is still going through approval
+  // (an approved PDF must keep matching the stored list).
+  const { data: owner } = await adminSupabase
+    .from('master_list_students')
+    .select('id, master_lists(bookings(status))')
+    .eq('id', studentId)
+    .maybeSingle();
+
+  if (!owner) return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
+
+  const bookingStatus = owner.master_lists?.bookings?.status;
+  if (bookingStatus !== 'pending') {
+    return NextResponse.json(
+      { error: `This booking is already ${bookingStatus || 'closed'}; flags can no longer be changed.` },
+      { status: 409 }
+    );
+  }
+
   const { data, error } = await adminSupabase
     .from('master_list_students')
     .update(updates)

@@ -70,3 +70,38 @@
 .animate-fade-in-up {
   animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* Branded loader (components/brand/BrandLoader.js) */
+@keyframes crestBreathe {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.04); opacity: 0.88; }
+}
+.crest-breathe {
+  animation: crestBreathe 2.2s ease-in-out infinite;
+}
+
+@keyframes loaderSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(330%); }
+}
+.loader-bar {
+  animation: loaderSlide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+/* Smooth expand/collapse for the approval queue cards */
+@keyframes expandIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-expand-in {
+  animation: expandIn 0.22s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crest-breathe,
+  .loader-bar,
+  .animate-expand-in,
+  .animate-fade-in-up {
+    animation: none;
+  }
+}

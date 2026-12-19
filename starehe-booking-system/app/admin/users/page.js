@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const ROLE_OPTIONS = [
   { value: 'club_patron', label: 'Club Patron' },
@@ -184,7 +185,7 @@ export default function ManageUsersPage() {
       </Card>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">

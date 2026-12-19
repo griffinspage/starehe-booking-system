@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LuShieldCheck } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 export default function ManageClubsPage() {
   const [clubs, setClubs] = useState([]);
@@ -42,7 +43,7 @@ export default function ManageClubsPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">

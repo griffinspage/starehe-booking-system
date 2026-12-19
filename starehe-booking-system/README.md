@@ -23,11 +23,19 @@ resource of that type, creates an auto-approved booking, marks the resource
 1. *Book Resource* — enforces the three-day rule (client and server). Creates
    the booking (`pending`, auto-numbered `SBMS-YYYY-NNNNNN`), a draft Master
    List, and five approval rows: SM1 → SM2 → SM3 → SM4 → Welfare Head.
-2. *Master List* — Handsontable grid of attending students.
-3. *Requisition* — resource checkboxes, times, notes. Submitting notifies SM1.
-4. *Approvals* — each approver only sees bookings where every earlier stage is
-   approved. They can flag students (academic/discipline) and must draw a
-   signature to approve. A rejection at any stage rejects the booking.
+2. *Master List* — header (incl. Departure Time) and a Handsontable grid of
+   attending students. Patrons can rename, add, reorder and delete columns
+   (Admission No. and Student Name are required); the layout is stored in
+   `master_lists.column_config`, custom values in `master_list_students.extra`.
+3. *Requisition* — resource checkboxes, requirements, return time, notes.
+   Number of students and departure time are filled in from the master list
+   (server-side). Submitting enters the approval chain and notifies SM1.
+4. *Approvals* — each approver has a portal (`/approvals/<stage>`): dashboard,
+   queue, history, saved signature and notifications. The queue shows only
+   submitted bookings whose earlier stages are all approved, as collapsed
+   cards that expand into the full review. Approvers can flag students and
+   sign with a saved signature or by hand. A rejection at any stage rejects
+   the booking.
 5. *Final approval* (Welfare Head) — booking becomes `approved`; a PDF (cover, master list, requisition, all signatures) is
    generated into the private `documents` bucket and emailed to the patron.
    This happens before the approval request returns (a few seconds); a
@@ -77,5 +85,7 @@ the resource into `maintenance` until an admin clears it.
 - `app/api/**` — route handlers (see header comment in each file)
 - `pdf/ApprovedFunctionDocument.js` — PDF layout · `emails/` — SMTP transport
   and templates
+- `components/approvals/` — approver portal UI · `lib/approvals.js` — queue logic
+- `utils/time.js` — 12-hour time helpers · `utils/masterListColumns.js` — column model
 - `database/schema.sql` — full schema · `database/migrations/` — changes to
   apply to an existing database

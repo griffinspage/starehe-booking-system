@@ -8,6 +8,7 @@ import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
 import Select from '@/components/ui/Select';
 import WhatsAppShareButton from '@/components/dashboard/WhatsAppShareButton';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -119,7 +120,7 @@ export default function MyBookingsPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : sorted.length === 0 ? (
         <Card>
           <p className="py-8 text-center text-sm text-ink-faint">No bookings match your filters yet.</p>

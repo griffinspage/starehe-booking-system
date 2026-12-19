@@ -8,6 +8,7 @@ import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
@@ -152,7 +153,7 @@ if (uploadError) throw uploadError;
     }
   }
 
-  if (loading) return <p className="text-sm text-ink-muted">Loading…</p>;
+  if (loading) return <BrandLoader variant="page" />;
 
   return (
     <div className="max-w-xl">

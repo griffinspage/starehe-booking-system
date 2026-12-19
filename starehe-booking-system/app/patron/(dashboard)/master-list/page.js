@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { LuTable, LuPenLine } from 'react-icons/lu';
@@ -8,7 +8,23 @@ import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import Modal from '@/components/ui/Modal';
+import TimePicker from '@/components/ui/TimePicker';
+import BrandLoader from '@/components/brand/BrandLoader';
 import MasterListGrid from '@/components/forms/MasterListGrid';
+import ColumnManager from '@/components/forms/ColumnManager';
+import {
+  MAX_COLUMNS,
+  MAX_LABEL_LENGTH,
+  insertColumn,
+  isRequiredKey,
+  normalizeColumns,
+  removeColumn,
+  renameColumn,
+  rowHasContent,
+  studentToRow,
+  validateLabel,
+} from '@/utils/masterListColumns';
 
 const SIGNATORIES = [
   { role: 'sm1', label: 'Senior Master 1' },
@@ -26,17 +42,22 @@ function MasterListContent() {
   const gridRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [masterListId, setMasterListId] = useState(null);
   const [initialRows, setInitialRows] = useState([]);
+  const [columns, setColumns] = useState(() => normalizeColumns(null));
   const [header, setHeader] = useState({
     functionName: '',
     clubName: '',
     venue: '',
     functionDate: '',
-    functionTime: '',
+    departureTime: '',
     teacherInCharge: '',
     purpose: '',
   });
+
+  // Column dialogs
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [nameDialog, setNameDialog] = useState(null); // { mode: 'rename'|'insert', index, side?, value, error }
+  const [deleteIndex, setDeleteIndex] = useState(null);
 
   useEffect(() => {
     if (!bookingId) {
@@ -46,36 +67,23 @@ function MasterListContent() {
 
     async function load() {
       try {
-        const res = await fetch(`/api/master-list?bookingId=${bookingId}`);
+        const res = await fetch(`/api/master-list?bookingId=${encodeURIComponent(bookingId)}`);
         const data = await res.json();
 
         if (data.booking) {
-          setHeader((prev) => ({
-            ...prev,
-            functionName: data.masterList?.function_name || data.booking.function_name || '',
-            clubName: data.masterList?.club_name || '',
-            venue: data.masterList?.venue || data.booking.venue || '',
-            functionDate: data.masterList?.function_date || data.booking.booking_date || '',
-            functionTime: data.masterList?.function_time || '',
-            teacherInCharge: data.masterList?.teacher_in_charge || '',
-            purpose: data.masterList?.purpose || data.booking.purpose || '',
-          }));
+          const ml = data.masterList;
+          setHeader({
+            functionName: ml?.function_name || data.booking.function_name || '',
+            clubName: ml?.club_name || '',
+            venue: ml?.venue || data.booking.venue || '',
+            functionDate: ml?.function_date || data.booking.booking_date || '',
+            departureTime: (ml?.departure_time || ml?.function_time || '').slice(0, 5),
+            teacherInCharge: ml?.teacher_in_charge || '',
+            purpose: ml?.purpose || data.booking.purpose || '',
+          });
         }
-        if (data.masterList) setMasterListId(data.masterList.id);
-        if (data.students?.length) {
-          setInitialRows(
-            data.students.map((s) => ({
-              admissionNumber: s.admission_number || '',
-              studentName: s.student_name || '',
-              class: s.class || '',
-              stream: s.stream || '',
-              phoneNumber: s.phone_number || '',
-              parentContact: s.parent_contact || '',
-              remarks: s.remarks || '',
-              attendanceStatus: s.attendance_status || 'expected',
-            }))
-          );
-        }
+        if (data.masterList?.column_config) setColumns(normalizeColumns(data.masterList.column_config));
+        if (data.students?.length) setInitialRows(data.students.map(studentToRow));
       } catch (err) {
         console.error(err);
         toast.error('Could not load the master list.');
@@ -87,35 +95,104 @@ function MasterListContent() {
     load();
   }, [bookingId]);
 
+  // ── Column operations ────────────────────────────────────────────────
+  const requestRename = useCallback(
+    (index) => {
+      if (!columns[index]) return;
+      setNameDialog({ mode: 'rename', index, value: columns[index].label, error: '' });
+    },
+    [columns]
+  );
+
+  const requestInsert = useCallback(
+    (index, side) => {
+      if (columns.length >= MAX_COLUMNS) {
+        toast.error(`A master list can have at most ${MAX_COLUMNS} columns.`);
+        return;
+      }
+      setNameDialog({ mode: 'insert', index, side, value: '', error: '' });
+    },
+    [columns.length]
+  );
+
+  const requestDelete = useCallback(
+    (index) => {
+      const col = columns[index];
+      if (!col) return;
+      if (isRequiredKey(col.key)) {
+        toast.error(`"${col.label}" is required and can't be deleted — you can rename it instead.`);
+        return;
+      }
+      setDeleteIndex(index);
+    },
+    [columns]
+  );
+
+  function deleteColumnAt(index) {
+    const col = columns[index];
+    if (!col || isRequiredKey(col.key)) return;
+    gridRef.current?.clearColumn(col.key);
+    setColumns((cols) => removeColumn(cols, index));
+  }
+
+  function submitNameDialog() {
+    if (!nameDialog) return;
+    const { mode, index, side, value } = nameDialog;
+    const error = validateLabel(value, columns, mode === 'rename' ? index : -1);
+    if (error) {
+      setNameDialog((d) => ({ ...d, error }));
+      return;
+    }
+    setColumns((cols) =>
+      mode === 'rename' ? renameColumn(cols, index, value) : insertColumn(cols, index, side, value)
+    );
+    setNameDialog(null);
+  }
+
+  // ── Save ─────────────────────────────────────────────────────────────
+  function findIncompleteRows(rows) {
+    const nameCol = columns.find((c) => c.key === 'student_name');
+    const admCol = columns.find((c) => c.key === 'admission_number');
+    const bad = [];
+    rows.forEach((row, i) => {
+      if (!rowHasContent(row, columns)) return;
+      if (!String(row.admission_number ?? '').trim() || !String(row.student_name ?? '').trim()) bad.push(i + 1);
+    });
+    return { bad, labels: `${admCol?.label || 'Admission No.'} and ${nameCol?.label || 'Student Name'}` };
+  }
+
   async function saveAll({ submit }) {
-    if (!bookingId) return;
+    if (!bookingId) return false;
+
+    const rows = gridRef.current?.getRows() || [];
+    const { bad, labels } = findIncompleteRows(rows);
+    if (bad.length > 0) {
+      const list = bad.length > 6 ? `${bad.slice(0, 6).join(', ')} and ${bad.length - 6} more` : bad.join(', ');
+      toast.error(`Row${bad.length > 1 ? 's' : ''} ${list}: fill in both ${labels}.`, { duration: 6000 });
+      return false;
+    }
+
     setSaving(true);
     try {
       const headerRes = await fetch('/api/master-list', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId, ...header, submit }),
+        body: JSON.stringify({ bookingId, ...header, columnConfig: columns, submit }),
       });
       const headerData = await headerRes.json();
       if (!headerRes.ok) {
-        toast.error(headerData.error || 'Could not save the master list header.');
+        toast.error(headerData.error || 'Could not save the master list details.');
         return false;
       }
 
-      const listId = headerData.masterList.id;
-      setMasterListId(listId);
-
-      const rows = gridRef.current?.getRows() || [];
-console.log('Master list rows being submitted:', rows);
-const rowsRes = await fetch('/api/master-list/students', {
+      const rowsRes = await fetch('/api/master-list/students', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ masterListId: listId, rows }),
+        body: JSON.stringify({ masterListId: headerData.masterList.id, rows }),
       });
       const rowsData = await rowsRes.json();
-      console.log('Master list student save response:', rowsData);
       if (!rowsRes.ok) {
-        toast.error(rowsData.error || 'Could not save student rows.');
+        toast.error(rowsData.error || 'Could not save the student list.');
         return false;
       }
 
@@ -130,22 +207,25 @@ const rowsRes = await fetch('/api/master-list/students', {
   }
 
   async function handleSaveDraft() {
-  console.log('===== SAVE DRAFT BUTTON CLICKED =====');
-
-  const ok = await saveAll({ submit: false });
-
-  console.log('===== SAVE ALL FINISHED =====', ok);
-
-  if (ok) toast.success('Draft saved.');
-}
+    const ok = await saveAll({ submit: false });
+    if (ok) toast.success('Draft saved.');
+  }
 
   async function handleContinue() {
     if (!header.functionName || !header.clubName || !header.functionDate) {
-      toast.error('Fill in Function Name, Club Name, and Date of Function before continuing.');
+      toast.error('Fill in Function Name, Club Name and Date of Function before continuing.');
       return;
     }
-  const ok = await saveAll({ submit: true });
-    if (ok) router.push(`/patron/requisition?bookingId=${bookingId}`);
+    if (!header.departureTime) {
+      toast.error('Set the Departure Time (with AM or PM) before continuing — the requisition uses it.');
+      return;
+    }
+    if ((gridRef.current?.countFilled() ?? 0) === 0) {
+      toast.error('Add at least one student to the list before continuing.');
+      return;
+    }
+    const ok = await saveAll({ submit: true });
+    if (ok) router.push(`/patron/requisition?bookingId=${encodeURIComponent(bookingId)}`);
   }
 
   if (!bookingId) {
@@ -162,9 +242,9 @@ const rowsRes = await fetch('/api/master-list/students', {
     );
   }
 
-  if (loading) {
-    return <p className="text-sm text-ink-muted">Loading master list…</p>;
-  }
+  if (loading) return <BrandLoader label="Loading master list" />;
+
+  const deleteCol = deleteIndex !== null ? columns[deleteIndex] : null;
 
   return (
     <div>
@@ -195,11 +275,11 @@ const rowsRes = await fetch('/api/master-list/students', {
             value={header.functionDate}
             onChange={(e) => setHeader({ ...header, functionDate: e.target.value })}
           />
-          <Input
-            type="time"
-            label="Time"
-            value={header.functionTime}
-            onChange={(e) => setHeader({ ...header, functionTime: e.target.value })}
+          <TimePicker
+            label="Departure Time"
+            value={header.departureTime}
+            onChange={(v) => setHeader((h) => ({ ...h, departureTime: v }))}
+            hint="Also used on the requisition form."
           />
           <Input
             label="Teacher in Charge"
@@ -213,19 +293,15 @@ const rowsRes = await fetch('/api/master-list/students', {
       </Card>
 
       <Card className="mb-5 p-0">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-          <p className="text-sm font-semibold text-ink">Student List</p>
-          <button
-            type="button"
-            onClick={() => gridRef.current?.addRow(5)}
-            className="text-xs font-medium text-navy-600 hover:underline"
-          >
-            + Add 5 rows
-          </button>
-        </div>
-        <div className="p-3">
-          <MasterListGrid ref={gridRef} initialData={initialRows} />
-        </div>
+        <MasterListGrid
+          ref={gridRef}
+          initialRows={initialRows}
+          columns={columns}
+          onRequestRename={requestRename}
+          onRequestInsert={requestInsert}
+          onRequestDelete={requestDelete}
+          onOpenColumnManager={() => setManagerOpen(true)}
+        />
       </Card>
 
       <Card className="mb-5">
@@ -255,13 +331,89 @@ const rowsRes = await fetch('/api/master-list/students', {
           Continue to Requisition
         </Button>
       </div>
+
+      {/* Full column editor */}
+      <ColumnManager
+        open={managerOpen}
+        onClose={() => setManagerOpen(false)}
+        columns={columns}
+        onChange={setColumns}
+        onDeleteColumn={deleteColumnAt}
+      />
+
+      {/* Rename / insert one column (from right-click or header double-click) */}
+      <Modal
+        open={!!nameDialog}
+        onClose={() => setNameDialog(null)}
+        size="sm"
+        title={nameDialog?.mode === 'rename' ? 'Rename column' : 'Insert column'}
+        description={
+          nameDialog?.mode === 'insert'
+            ? `New column ${nameDialog.side === 'left' ? 'before' : 'after'} "${columns[nameDialog.index]?.label ?? ''}".`
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setNameDialog(null)}>
+              Cancel
+            </Button>
+            <Button onClick={submitNameDialog}>{nameDialog?.mode === 'rename' ? 'Rename' : 'Insert'}</Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitNameDialog();
+          }}
+        >
+          <Input
+            data-autofocus
+            label="Column name"
+            maxLength={MAX_LABEL_LENGTH}
+            value={nameDialog?.value ?? ''}
+            error={nameDialog?.error}
+            placeholder="e.g. House"
+            onChange={(e) => setNameDialog((d) => ({ ...d, value: e.target.value, error: '' }))}
+          />
+        </form>
+      </Modal>
+
+      {/* Delete confirmation (from right-click) */}
+      <Modal
+        open={deleteIndex !== null}
+        onClose={() => setDeleteIndex(null)}
+        size="sm"
+        title="Delete column?"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeleteIndex(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                deleteColumnAt(deleteIndex);
+                setDeleteIndex(null);
+              }}
+            >
+              Delete column
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-muted">
+          <span className="font-semibold text-ink">&ldquo;{deleteCol?.label}&rdquo;</span> and anything typed in it
+          will be removed from this master list. You can add the column back later, but its contents won&apos;t return.
+        </p>
+      </Modal>
     </div>
   );
 }
 
 export default function MasterListPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-ink-muted">Loading…</p>}>
+    <Suspense fallback={<BrandLoader label="Loading master list" />}>
       <MasterListContent />
     </Suspense>
   );

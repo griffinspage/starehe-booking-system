@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { LuScrollText } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Select from '@/components/ui/Select';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const ACTION_OPTIONS = [
   { value: 'all', label: 'All Actions' },
@@ -77,7 +78,7 @@ export default function ViewLogsPage() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">

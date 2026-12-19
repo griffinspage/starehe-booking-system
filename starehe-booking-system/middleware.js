@@ -121,7 +121,9 @@ export async function middleware(request) {
     }
 
     // For all other /approvals/* paths, enforce the role→path mapping
-    if (!pathname.startsWith(allowed[role] ?? '')) {
+    // (roles with no approver segment — patrons, admins — are sent home;
+    // previously `?? ''` let them through because every path starts with '')
+    if (!allowed[role] || !pathname.startsWith(allowed[role])) {
       return NextResponse.redirect(new URL(getDashboard(role), request.url));
     }
   }

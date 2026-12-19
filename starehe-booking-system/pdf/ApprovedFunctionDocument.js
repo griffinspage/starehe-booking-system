@@ -3,6 +3,8 @@
 // via @react-pdf/renderer's renderToBuffer — never imported into a Client Component.
 
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
+import { cellValue, normalizeColumns } from '@/utils/masterListColumns';
+import { formatTime12h, formatDate } from '@/utils/time';
 
 const styles = StyleSheet.create({
   page: { padding: 40, fontSize: 10, fontFamily: 'Helvetica', color: '#1c2530' },
@@ -17,6 +19,7 @@ const styles = StyleSheet.create({
   tableRow: { flexDirection: 'row' },
   tableHeaderCell: { flex: 1, padding: 5, borderRight: '1 solid #e2e6ec', borderBottom: '1 solid #e2e6ec', fontWeight: 700, backgroundColor: '#f4f6f9', fontSize: 8 },
   tableCell: { flex: 1, padding: 5, borderRight: '1 solid #e2e6ec', borderBottom: '1 solid #e2e6ec', fontSize: 8 },
+  indexCell: { flex: 0, width: 24 },
   checkGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8, marginBottom: 8 },
   checkItem: { width: '25%', fontSize: 9, marginBottom: 4 },
   signatureGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 20 },
@@ -64,6 +67,8 @@ export default function ApprovedFunctionDocument({
   approvals,
   signatureUrls,
 }) {
+  const columns = normalizeColumns(masterList?.column_config);
+
   const requisitionItems = [
     ['needs_bus', 'Bus'],
     ['needs_food', 'Food'],
@@ -81,7 +86,7 @@ export default function ApprovedFunctionDocument({
       <Page size="A4" style={styles.page}>
         <Text style={styles.coverTitle}>{masterList?.function_name || booking?.function_name}</Text>
         <Text style={styles.coverSubtitle}>{masterList?.club_name}</Text>
-        <Text style={styles.coverSubtitle}>{masterList?.function_date} · {masterList?.venue}</Text>
+        <Text style={styles.coverSubtitle}>{formatDate(masterList?.function_date, '')} · {masterList?.venue}</Text>
         <View style={styles.coverMeta}>
           <Text>{schoolName}</Text>
           <Text>Booking No. {booking?.booking_number}</Text>
@@ -94,81 +99,44 @@ export default function ApprovedFunctionDocument({
         <View style={styles.row}><Text style={styles.label}>Function Name</Text><Text style={styles.value}>{masterList?.function_name}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Club</Text><Text style={styles.value}>{masterList?.club_name}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Venue</Text><Text style={styles.value}>{masterList?.venue}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Date / Time</Text><Text style={styles.value}>{masterList?.function_date} {masterList?.function_time}</Text></View>
+        <View style={styles.row}><Text style={styles.label}>Date / Departure</Text><Text style={styles.value}>{formatDate(masterList?.function_date, '')} · {formatTime12h(masterList?.departure_time || masterList?.function_time, '—')}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Teacher in Charge</Text><Text style={styles.value}>{masterList?.teacher_in_charge}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Purpose</Text><Text style={styles.value}>{masterList?.purpose}</Text></View>
 
         <View style={styles.table}>
           <View style={styles.tableRow}>
-            {['#', 'Adm No.', 'Name', 'Class', 'Stream', 'Attendance'].map((h) => (
-              <Text key={h} style={styles.tableHeaderCell}>{h}</Text>
+            <Text style={[styles.tableHeaderCell, styles.indexCell]}>#</Text>
+            {columns.map((c) => (
+              <Text key={c.key} style={styles.tableHeaderCell}>{c.label}</Text>
             ))}
           </View>
-          {(students || []).slice(0, 35).map((s, i) => {
-  const admissionNumber =
-    s.admission_number ?? s.admissionNumber ?? '';
-
-  const studentName =
-    s.student_name ?? s.studentName ?? '';
-
-  const studentClass =
-    s.class ?? '';
-
-  const stream =
-    s.stream ?? '';
-
-  const attendanceStatus =
-    s.attendance_status ?? s.attendanceStatus ?? 'expected';
-
-  const flagType =
-    s.flag_type ?? s.flagType ?? '';
-
-  return (
-    <View key={s.id || i} style={styles.tableRow}>
-      <Text style={styles.tableCell}>
-        {i + 1}
-      </Text>
-
-      <Text style={styles.tableCell}>
-        {String(admissionNumber)}
-      </Text>
-
-      <Text
-        style={[
-          styles.tableCell,
-          flagType === 'academic'
-            ? { textDecoration: 'line-through' }
-            : {},
-          flagType === 'discipline'
-            ? {
-                textDecoration: 'line-through',
-                fontWeight: 700,
-              }
-            : {},
-        ]}
-      >
-        {String(studentName)}
-        {flagType
-          ? flagType === 'academic'
-            ? ' *'
-            : ' **'
-          : ''}
-      </Text>
-
-      <Text style={styles.tableCell}>
-        {String(studentClass)}
-      </Text>
-
-      <Text style={styles.tableCell}>
-        {String(stream)}
-      </Text>
-
-      <Text style={styles.tableCell}>
-        {String(attendanceStatus)}
-      </Text>
-    </View>
-  );
-})}
+          {(students || []).map((s, i) => {
+            const flagType = s.flag_type || '';
+            return (
+              <View key={s.id || i} style={styles.tableRow} wrap={false}>
+                <Text style={[styles.tableCell, styles.indexCell]}>{i + 1}</Text>
+                {columns.map((c) => {
+                  const value = String(cellValue(s, c.key) ?? '');
+                  if (c.key !== 'student_name') {
+                    return <Text key={c.key} style={styles.tableCell}>{value}</Text>;
+                  }
+                  return (
+                    <Text
+                      key={c.key}
+                      style={[
+                        styles.tableCell,
+                        flagType ? { textDecoration: 'line-through' } : {},
+                        flagType === 'discipline' ? { fontWeight: 700 } : {},
+                      ]}
+                    >
+                      {value}
+                      {flagType ? (flagType === 'academic' ? ' *' : ' **') : ''}
+                    </Text>
+                  );
+                })}
+              </View>
+            );
+          })}
         </View>
         <Text style={{ fontSize: 7, color: '#8b93a0', marginTop: 4 }}>
           * Flagged — low academic performance &nbsp;&nbsp; ** Flagged — indiscipline. Flagged students are not permitted to attend.
@@ -193,9 +161,9 @@ export default function ApprovedFunctionDocument({
         )}
 
         <View style={styles.row}><Text style={styles.label}>Requirements</Text><Text style={styles.value}>{requisition?.requirements_description}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Estimated Students</Text><Text style={styles.value}>{requisition?.estimated_students}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Departure Time</Text><Text style={styles.value}>{requisition?.departure_time}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Return Time</Text><Text style={styles.value}>{requisition?.return_time}</Text></View>
+        <View style={styles.row}><Text style={styles.label}>Number of Students</Text><Text style={styles.value}>{requisition?.estimated_students}</Text></View>
+        <View style={styles.row}><Text style={styles.label}>Departure Time</Text><Text style={styles.value}>{formatTime12h(requisition?.departure_time, '—')}</Text></View>
+        <View style={styles.row}><Text style={styles.label}>Return Time</Text><Text style={styles.value}>{formatTime12h(requisition?.return_time, '—')}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Special Notes</Text><Text style={styles.value}>{requisition?.special_notes}</Text></View>
 
         <SignatureBlocks

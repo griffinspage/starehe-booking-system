@@ -11,6 +11,7 @@ import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
 import { patronLoginSchema } from '@/utils/validation';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const ROLE_REDIRECTS = {
   club_patron: '/patron/dashboard',
@@ -188,7 +189,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-ink-muted p-8 text-center">Loading portal...</p>}>
+    <Suspense fallback={<BrandLoader variant="screen" />}>
       <LoginForm />
     </Suspense>
   );

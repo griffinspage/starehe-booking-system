@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import toast from 'react-hot-toast';
 import { LuArrowLeft, LuProjector, LuMonitor, LuCircleCheck } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
+import TimePicker from '@/components/ui/TimePicker';
 import { teacherBookingSchema } from '@/utils/validation';
 
 export default function TeacherBookingPage() {
@@ -21,6 +22,7 @@ export default function TeacherBookingPage() {
     handleSubmit,
     watch,
     setValue,
+    control,
     formState: { errors },
     reset,
   } = useForm({
@@ -157,7 +159,20 @@ export default function TeacherBookingPage() {
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <Input id="date" type="date" label="Date" error={errors.date?.message} {...register('date')} />
-            <Input id="time" type="time" label="Time" error={errors.time?.message} {...register('time')} />
+            <Controller
+              name="time"
+              control={control}
+              defaultValue=""
+              render={({ field }) => (
+                <TimePicker
+                  id="time"
+                  label="Time"
+                  value={field.value}
+                  onChange={field.onChange}
+                  error={errors.time?.message}
+                />
+              )}
+            />
           </div>
 
           <Input

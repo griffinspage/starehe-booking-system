@@ -5,7 +5,7 @@
 -- Supabase → SQL Editor.
 --
 -- This file mirrors the live database as of 2026-12-19 (exported via the
--- SQL Editor) with database/migrations/2026-12-19_security_hardening.sql
+-- SQL Editor) with the files in database/migrations/ (2026-12-19_01, _02)
 -- applied. For an EXISTING database, run the migration files instead.
 --
 -- Access model:
@@ -31,6 +31,8 @@ create table public.users (
   club_name text,
   phone text,
   avatar_url text,
+  saved_signature_path text,         -- approver saved signature (signatures bucket), server-written
+  saved_signature_updated_at timestamptz,
   created_at timestamptz default now(),
   constraint fk_users_auth foreign key (id) references auth.users(id) on delete cascade
 );
@@ -166,6 +168,7 @@ create table public.master_lists (
   teacher_in_charge text,
   purpose text,
   expected_students integer default 0,
+  column_config jsonb,               -- student-list columns kept/renamed/added; NULL = defaults
   status text default 'draft'
     check (status in ('draft', 'submitted', 'locked', 'approved', 'rejected')),
   created_at timestamptz default now(),
@@ -193,6 +196,8 @@ create table public.master_list_students (
   flagged_by_role text,
   flagged_at timestamptz,
 
+  extra jsonb not null default '{}'::jsonb,  -- values for patron-added columns
+
   created_at timestamptz default now()
 );
 
@@ -219,6 +224,7 @@ create table public.requisitions (
   special_notes text,
   status text default 'pending'
     check (status in ('pending', 'approved', 'rejected', 'draft', 'submitted', 'locked')),
+  submitted_at timestamptz,          -- when the patron submitted it for approval
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );

@@ -1,0 +1,458 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import clsx from 'clsx';
+import toast from 'react-hot-toast';
+import {
+  LuCheck,
+  LuX,
+  LuClipboardCheck,
+  LuChevronDown,
+  LuCalendar,
+  LuUsers,
+  LuMapPin,
+  LuClock,
+  LuSend,
+  LuSearch,
+  LuRefreshCw,
+  LuExternalLink,
+  LuPenLine,
+  LuHourglass,
+} from 'react-icons/lu';
+import Card from '@/components/ui/Card';
+import Button from '@/components/ui/Button';
+import Textarea from '@/components/ui/Textarea';
+import Select from '@/components/ui/Select';
+import BrandLoader from '@/components/brand/BrandLoader';
+import BookingDetails from '@/components/approvals/BookingDetails';
+import SignatureChooser from '@/components/approvals/SignatureChooser';
+import StageProgress from '@/components/approvals/StageProgress';
+import { ROLE_LABELS, STAGE_TO_ROLE } from '@/utils/approvalStages';
+import { daysUntil, formatDate, formatDateTime, relativeDays, timeSince } from '@/utils/time';
+
+const SORTS = {
+  soonest: { label: 'Soonest function', fn: (a, b) => String(a.functionDate).localeCompare(String(b.functionDate)) },
+  waiting: { label: 'Waiting longest', fn: (a, b) => String(a.waitingSince).localeCompare(String(b.waitingSince)) },
+  recent: { label: 'Recently submitted', fn: (a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)) },
+};
+
+const SIGNATURE_URL_TTL_MS = 8 * 60 * 1000; // server issues 10-minute links
+
+function initials(name) {
+  return String(name || '?')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+}
+
+function Meta({ icon: Icon, children, tone }) {
+  return (
+    <span className={clsx('inline-flex items-center gap-1.5 text-xs', tone || 'text-ink-muted')}>
+      <Icon className="h-3.5 w-3.5 shrink-0" />
+      {children}
+    </span>
+  );
+}
+
+/** Collapsed summary + expandable review/decision panel for one request. */
+function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId, saved, signatureHref, onDecided }) {
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(null);
+  const chooserRef = useRef(null);
+  const days = daysUntil(item.functionDate);
+  const urgent = days !== null && days <= 3;
+  const panelId = `approval-panel-${item.approvalId}`;
+
+  async function decide(decision) {
+    if (decision === 'rejected' && !comment.trim()) {
+      toast.error('Add a reason so the patron knows why it was rejected.');
+      return;
+    }
+
+    let signature = null;
+    if (decision === 'approved') {
+      signature = await chooserRef.current?.getSignature();
+      if (!signature) {
+        toast.error('Please sign before approving.');
+        return;
+      }
+    }
+
+    setSubmitting(decision);
+    try {
+      const formData = new FormData();
+      formData.append('approvalId', item.approvalId);
+      formData.append('decision', decision);
+      formData.append('comment', comment.trim());
+      if (signature) {
+        formData.append('signatureSource', signature.source);
+        if (signature.source === 'drawn') formData.append('signature', signature.blob, 'signature.png');
+      }
+
+      const res = await fetch('/api/approvals/decide', { method: 'POST', body: formData });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        toast.error(data.error || 'Could not record the decision.');
+        return;
+      }
+
+      if (data.pdfStatus === 'failed') {
+        toast.error(data.message || 'Approved, but the PDF/email could not be completed.', { duration: 7000 });
+      } else if (decision === 'approved') {
+        toast.success(
+          role === 'welfare_head'
+            ? 'Final approval recorded — the signed PDF was emailed to the patron.'
+            : 'Approved and signed. It has moved to the next approver.'
+        );
+      } else {
+        toast.success('Rejected. The patron has been notified.');
+      }
+      onDecided(item.approvalId);
+    } catch (err) {
+      console.error(err);
+      toast.error('Network error — please try again.');
+    } finally {
+      setSubmitting(null);
+    }
+  }
+
+  return (
+    <Card
+      className={clsx(
+        'overflow-hidden p-0 transition-shadow',
+        expanded ? 'shadow-card-hover ring-1 ring-navy-200' : 'hover:shadow-card-hover'
+      )}
+    >
+      {/* Collapsed summary */}
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        className="flex w-full items-start gap-4 p-4 text-left sm:p-5"
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-navy-600 font-display text-sm font-bold text-white">
+          {initials(item.clubName)}
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="truncate text-sm font-bold text-navy-900">{item.clubName}</span>
+            {urgent && (
+              <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-700 ring-1 ring-red-200">
+                {days < 0 ? 'Date passed' : days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`}
+              </span>
+            )}
+          </span>
+          <span className="mt-0.5 block truncate text-sm text-ink">{item.functionName}</span>
+          <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+            <Meta icon={LuCalendar} tone={urgent ? 'font-semibold text-red-700' : undefined}>
+              {formatDate(item.functionDate)}
+              {!urgent && days !== null && <span className="text-ink-faint">· {relativeDays(item.functionDate)}</span>}
+            </Meta>
+            <Meta icon={LuSend}>Submitted {formatDateTime(item.submittedAt)}</Meta>
+            <Meta icon={LuUsers}>
+              {item.studentCount} {item.studentCount === 1 ? 'student' : 'students'}
+            </Meta>
+            {item.venue && <Meta icon={LuMapPin}>{item.venue}</Meta>}
+          </span>
+        </span>
+
+        <span className="hidden shrink-0 flex-col items-end gap-2 md:flex">
+          <StageProgress chain={item.chain} current={role} compact />
+          <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
+            <LuHourglass className="h-3 w-3" /> With you for {timeSince(item.waitingSince)}
+          </span>
+        </span>
+
+        <LuChevronDown
+          className={clsx('mt-1 h-5 w-5 shrink-0 text-ink-faint transition-transform', expanded && 'rotate-180')}
+        />
+      </button>
+
+      {/* Expanded review + decision */}
+      {expanded && (
+        <div id={panelId} className="animate-expand-in border-t border-border bg-surface-panel p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-xs text-ink-faint">Booking #{item.bookingNumber}</p>
+            <Link
+              href={`/approvals/review/${item.bookingId}`}
+              target="_blank"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-600 hover:underline"
+            >
+              Open full page <LuExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          {details?.status === 'loading' && <BrandLoader variant="inline" label="Loading booking details" />}
+          {details?.status === 'error' && (
+            <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+              Could not load this booking&apos;s details. Collapse and reopen to try again.
+            </p>
+          )}
+
+          {details?.status === 'ready' && (
+            <>
+              <BookingDetails data={details.data} onFlag={onFlag} flaggingId={flaggingId} />
+
+              <section className="mt-4 rounded-xl border-2 border-navy-100 bg-white p-4 sm:p-5">
+                <h3 className="mb-4 flex items-center gap-2 font-body text-sm font-semibold text-navy-900">
+                  <LuPenLine className="h-4 w-4 text-gold-600" /> Your decision — {ROLE_LABELS[role]}
+                </h3>
+
+                <Textarea
+                  label="Comment (required if rejecting)"
+                  placeholder="Conditions, notes, or the reason for rejecting…"
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  rows={2}
+                />
+
+                <div className="mt-4">
+                  <p className="label">Signature (required to approve)</p>
+                  <SignatureChooser ref={chooserRef} saved={saved} signatureHref={signatureHref} />
+                </div>
+
+                <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:justify-end">
+                  <Button
+                    variant="danger"
+                    icon={LuX}
+                    className="sm:w-auto"
+                    loading={submitting === 'rejected'}
+                    disabled={submitting !== null}
+                    onClick={() => decide('rejected')}
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    variant="gold"
+                    icon={LuCheck}
+                    className="sm:w-auto"
+                    loading={submitting === 'approved'}
+                    disabled={submitting !== null}
+                    onClick={() => decide('approved')}
+                  >
+                    {submitting === 'approved' && role === 'welfare_head' ? 'Generating PDF…' : 'Approve & sign'}
+                  </Button>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export default function ApprovalQueue({ stage }) {
+  const role = STAGE_TO_ROLE[stage];
+  const [items, setItems] = useState([]);
+  const [upstreamCount, setUpstreamCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const [details, setDetails] = useState({}); // bookingId → { status, data }
+  const [flaggingId, setFlaggingId] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const savedFetchedAt = useRef(0);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('soonest');
+
+  const loadQueue = useCallback(async ({ quiet = false } = {}) => {
+    if (quiet) setRefreshing(true);
+    else setLoading(true);
+    try {
+      const res = await fetch('/api/approvals/queue', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setItems(data.items || []);
+      setUpstreamCount(data.upstreamCount || 0);
+    } catch (err) {
+      console.error(err);
+      toast.error('Could not load your approval queue.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  const loadSaved = useCallback(async () => {
+    try {
+      const res = await fetch('/api/approvals/signature', { cache: 'no-store' });
+      if (!res.ok) return;
+      setSaved(await res.json());
+      savedFetchedAt.current = Date.now();
+    } catch {
+      /* signing by hand still works */
+    }
+  }, []);
+
+  useEffect(() => {
+    loadQueue();
+    loadSaved();
+  }, [loadQueue, loadSaved]);
+
+  async function loadDetails(bookingId) {
+    setDetails((d) => ({ ...d, [bookingId]: { status: 'loading' } }));
+    try {
+      const res = await fetch(`/api/approvals/review?bookingId=${encodeURIComponent(bookingId)}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setDetails((d) => ({ ...d, [bookingId]: { status: 'ready', data } }));
+    } catch (err) {
+      console.error(err);
+      setDetails((d) => ({ ...d, [bookingId]: { status: 'error' } }));
+    }
+  }
+
+  function toggle(item) {
+    if (expandedId === item.approvalId) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(item.approvalId);
+    const current = details[item.bookingId];
+    if (!current || current.status === 'error') loadDetails(item.bookingId);
+    // Saved-signature preview links expire; refresh if stale.
+    if (Date.now() - savedFetchedAt.current > SIGNATURE_URL_TTL_MS) loadSaved();
+  }
+
+  async function setFlag(bookingId, studentId, flagType) {
+    setFlaggingId(studentId);
+    try {
+      const res = await fetch('/api/master-list/students/flag', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId, flagType }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || 'Could not update the flag.');
+        return;
+      }
+      setDetails((d) => {
+        const entry = d[bookingId];
+        if (!entry?.data) return d;
+        return {
+          ...d,
+          [bookingId]: {
+            ...entry,
+            data: { ...entry.data, students: entry.data.students.map((s) => (s.id === studentId ? json.student : s)) },
+          },
+        };
+      });
+      toast.success(flagType ? 'Student flagged.' : 'Flag cleared.');
+    } catch (err) {
+      console.error(err);
+      toast.error('Network error.');
+    } finally {
+      setFlaggingId(null);
+    }
+  }
+
+  function handleDecided(approvalId) {
+    setItems((prev) => prev.filter((a) => a.approvalId !== approvalId));
+    setExpandedId(null);
+    window.dispatchEvent(new Event('approvals:changed'));
+  }
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? items.filter((i) =>
+          [i.clubName, i.functionName, i.bookingNumber, i.venue, i.patronName]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q))
+        )
+      : items;
+    return [...filtered].sort(SORTS[sort].fn);
+  }, [items, query, sort]);
+
+  return (
+    <div className="space-y-6">
+      <div className="page-header">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-navy-100 bg-navy-50 text-navy-700">
+            <LuClipboardCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="font-display text-2xl font-bold text-navy-900">Approval Queue</h1>
+            <p className="text-xs text-ink-muted">
+              {loading
+                ? 'Checking for requests…'
+                : `${items.length} awaiting your decision${upstreamCount ? ` · ${upstreamCount} still with earlier approvers` : ''}`}
+            </p>
+          </div>
+        </div>
+        <Button variant="secondary" icon={LuRefreshCw} loading={refreshing} onClick={() => loadQueue({ quiet: true })}>
+          Refresh
+        </Button>
+      </div>
+
+      {!loading && items.length > 1 && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <LuSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search club, function, booking number or venue"
+              className="input-field pl-9"
+            />
+          </div>
+          <div className="sm:w-52">
+            <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort requests">
+              {Object.entries(SORTS).map(([key, s]) => (
+                <option key={key} value={key}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <BrandLoader variant="inline" label="Loading your approval queue" />
+      ) : items.length === 0 ? (
+        <Card className="p-12 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-emerald-100 bg-emerald-50 text-emerald-600">
+            <LuCheck className="h-6 w-6" />
+          </div>
+          <h3 className="font-display text-base font-bold text-navy-900">All caught up</h3>
+          <p className="mt-1 text-xs text-ink-muted">No requests are waiting for your approval right now.</p>
+          {upstreamCount > 0 && (
+            <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-ink-faint">
+              <LuClock className="h-3.5 w-3.5" /> {upstreamCount} request{upstreamCount === 1 ? ' is' : 's are'} still
+              with earlier approvers.
+            </p>
+          )}
+        </Card>
+      ) : visible.length === 0 ? (
+        <Card className="p-8 text-center text-sm text-ink-faint">No requests match &ldquo;{query}&rdquo;.</Card>
+      ) : (
+        <div className="space-y-3">
+          {visible.map((item) => (
+            <QueueCard
+              key={item.approvalId}
+              item={item}
+              role={role}
+              expanded={expandedId === item.approvalId}
+              onToggle={() => toggle(item)}
+              details={details[item.bookingId]}
+              onFlag={(studentId, flagType) => setFlag(item.bookingId, studentId, flagType)}
+              flaggingId={flaggingId}
+              saved={saved}
+              signatureHref={`/approvals/${stage}/signature`}
+              onDecided={handleDecided}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

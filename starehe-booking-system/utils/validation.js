@@ -12,7 +12,7 @@ export const teacherBookingSchema = z.object({
     errorMap: () => ({ message: 'Select a resource' }),
   }),
   date: z.string().min(1, 'Select a date'),
-  time: z.string().min(1, 'Select a time'),
+  time: z.string().min(1, 'Select a time, including AM or PM'),
   purpose: z.string().min(5, 'Briefly describe the purpose'),
   duration: z.string().min(1, 'Enter the expected duration'),
 });

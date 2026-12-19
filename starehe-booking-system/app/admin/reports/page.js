@@ -20,6 +20,7 @@ import {
 import { LuChartColumn } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Select from '@/components/ui/Select';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const STATUS_COLORS = ['#b8860b', '#1a7a4c', '#b3261e', '#1f3a63', '#8b93a0'];
 const RANGE_OPTIONS = [
@@ -75,7 +76,7 @@ export default function ReportsPage() {
       </div>
 
       {loading || !data ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <Card>

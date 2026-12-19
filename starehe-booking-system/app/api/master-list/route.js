@@ -6,6 +6,9 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { normalizeColumns } from '@/utils/masterListColumns';
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 export async function GET(request) {
   const supabase = await createClient();
@@ -58,11 +61,25 @@ export async function POST(request) {
     }
 
     const body = await request.json();
-    const { bookingId, functionName, clubName, venue, functionDate, functionTime, teacherInCharge, purpose, submit } =
-      body;
+    const {
+      bookingId,
+      functionName,
+      clubName,
+      venue,
+      functionDate,
+      departureTime,
+      teacherInCharge,
+      purpose,
+      columnConfig,
+      submit,
+    } = body;
 
     if (!bookingId || !functionName || !clubName || !functionDate) {
       return NextResponse.json({ error: 'Missing required master list fields.' }, { status: 400 });
+    }
+
+    if (departureTime && !TIME_RE.test(departureTime)) {
+      return NextResponse.json({ error: 'Departure time is not a valid time.' }, { status: 400 });
     }
 
     const { data: existing } = await supabase
@@ -77,9 +94,10 @@ export async function POST(request) {
       club_name: clubName,
       venue,
       function_date: functionDate,
-      function_time: functionTime || null,
+      departure_time: departureTime || null,
       teacher_in_charge: teacherInCharge,
       purpose,
+      column_config: normalizeColumns(columnConfig),
       status: submit ? 'submitted' : 'draft',
     };
 

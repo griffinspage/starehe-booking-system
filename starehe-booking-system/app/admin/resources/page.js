@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 const TYPE_LABELS = { projector: 'Projector', bus: 'Bus', computer_lab: 'Computer Lab' };
 const STATUS_OPTIONS = ['available', 'booked', 'in_use', 'returned', 'maintenance'];
@@ -137,7 +138,7 @@ export default function ManageResourcesPage() {
       </Card>
 
       {loading ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <BrandLoader variant="inline" />
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">

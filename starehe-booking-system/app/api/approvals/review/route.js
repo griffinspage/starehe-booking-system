@@ -4,9 +4,8 @@ export const dynamic = 'force-dynamic';
 // GET ?bookingId=... — lets an approver (SM1-SM4, Welfare Head, or admin)
 // view the booking's master list, its student rows, and the requisition —
 // everything they need to actually review before approving and signing.
-// Uses the normal (non-admin) client so Row Level Security still applies —
-// the existing "*_via_booking" policies already permit staff roles to read
-// these tables, this route just adds an explicit role check on top.
+// Reads use the service-role client after the explicit role check below.
+// Also returns the approval timeline and the patron's contact details.
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -55,11 +54,38 @@ export async function GET(request) {
     students = data || [];
   }
 
-  const { data: requisition } = await adminSupabase
-    .from('requisitions')
-    .select('*')
-    .eq('booking_id', bookingId)
-    .maybeSingle();
+  const [{ data: requisition }, { data: approvalRows }, { data: patron }] = await Promise.all([
+    adminSupabase.from('requisitions').select('*').eq('booking_id', bookingId).maybeSingle(),
+    adminSupabase
+      .from('approvals')
+      .select('id, approver_role, sequence_order, decision, comment, decided_at, approver_id')
+      .eq('booking_id', bookingId)
+      .order('sequence_order', { ascending: true }),
+    booking.club_patron_id
+      ? adminSupabase
+          .from('club_patrons')
+          .select('club_name, patron_name, phone_number')
+          .eq('id', booking.club_patron_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
-  return NextResponse.json({ booking, masterList, students, requisition });
+  // Names of the people who decided each stage
+  const approverIds = [...new Set((approvalRows || []).map((a) => a.approver_id).filter(Boolean))];
+  const { data: people } = approverIds.length
+    ? await adminSupabase.from('users').select('id, full_name, email').in('id', approverIds)
+    : { data: [] };
+  const nameOf = new Map((people || []).map((p) => [p.id, p.full_name || p.email]));
+
+  const approvals = (approvalRows || []).map((a) => ({
+    id: a.id,
+    role: a.approver_role,
+    order: a.sequence_order,
+    decision: a.decision,
+    comment: a.comment,
+    decidedAt: a.decided_at,
+    decidedBy: nameOf.get(a.approver_id) || null,
+  }));
+
+  return NextResponse.json({ booking, masterList, students, requisition, approvals, patron, viewerRole: profile.role });
 }

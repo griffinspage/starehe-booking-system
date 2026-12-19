@@ -15,6 +15,7 @@ import {
 } from 'react-icons/lu';
 import StatCard from '@/components/ui/StatCard';
 import Card from '@/components/ui/Card';
+import BrandLoader from '@/components/brand/BrandLoader';
 
 export default function AdminOverviewPage() {
   const [stats, setStats] = useState(null);
@@ -42,7 +43,7 @@ export default function AdminOverviewPage() {
     }
   }
 
-  if (loading) return <p className="text-sm text-ink-muted p-8">Loading overview stats...</p>;
+  if (loading) return <BrandLoader label="Loading overview" />;
   if (!stats) return <p className="text-sm text-ink-muted p-8">No statistical data available.</p>;
 
   return (

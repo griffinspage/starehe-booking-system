@@ -32,6 +32,10 @@ export async function POST(request) {
     const decision = formData.get('decision');
     const comment = formData.get('comment') || '';
     const signatureFile = formData.get('signature');
+    // 'drawn' = PNG drawn on the pad and sent in `signature`;
+    // 'saved' = use the approver's saved signature on the server.
+    const signatureSource =
+      formData.get('signatureSource') === 'saved' ? 'saved' : 'drawn';
 
     // --------------------------------------------------
     // 0. Validate request
@@ -47,7 +51,11 @@ export async function POST(request) {
       );
     }
 
-    if (decision === 'approved' && !signatureFile) {
+    if (
+      decision === 'approved' &&
+      signatureSource === 'drawn' &&
+      !signatureFile
+    ) {
       return NextResponse.json(
         {
           error:
@@ -91,6 +99,40 @@ export async function POST(request) {
         {
           error:
             `This approval has already been ${approval.decision}.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    // --------------------------------------------------
+    // 2a. Booking must still be open, and in the chain
+    // --------------------------------------------------
+    //
+    // A booking rejected at an earlier stage can't be acted
+    // on, and a booking only enters the chain once the
+    // patron has submitted the requisition.
+
+    if (approval.bookings?.status !== 'pending') {
+      return NextResponse.json(
+        {
+          error:
+            `This booking is already ${approval.bookings?.status || 'closed'} and can no longer be acted on.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    const { data: requisitionRow } = await admin
+      .from('requisitions')
+      .select('status')
+      .eq('booking_id', approval.booking_id)
+      .maybeSingle();
+
+    if (requisitionRow?.status !== 'submitted') {
+      return NextResponse.json(
+        {
+          error:
+            'The patron has not submitted the requisition for this booking yet.',
         },
         { status: 409 }
       );
@@ -212,16 +254,47 @@ export async function POST(request) {
     // 3. Save signature
     // --------------------------------------------------
 
-    if (
-      decision === 'approved' &&
-      signatureFile
-    ) {
+    if (decision === 'approved') {
       const path =
         `${approval.booking_id}/` +
         `${approval.approver_role}-${Date.now()}.png`;
 
-      const arrayBuffer =
-        await signatureFile.arrayBuffer();
+      let signatureBytes;
+
+      if (signatureSource === 'saved') {
+        // Copy the saved signature so this approval keeps its own
+        // image even if the approver later replaces or deletes it.
+        const { data: signer } = await admin
+          .from('users')
+          .select('saved_signature_path')
+          .eq('id', user.id)
+          .single();
+
+        if (!signer?.saved_signature_path) {
+          return NextResponse.json(
+            {
+              error:
+                'You have no saved signature. Upload one under My Signature, or sign by hand.',
+            },
+            { status: 400 }
+          );
+        }
+
+        const { data: savedFile, error: downloadError } =
+          await admin.storage
+            .from('signatures')
+            .download(signer.saved_signature_path);
+
+        if (downloadError || !savedFile) {
+          throw downloadError || new Error('Saved signature could not be read.');
+        }
+
+        signatureBytes = Buffer.from(await savedFile.arrayBuffer());
+      } else {
+        signatureBytes = Buffer.from(
+          await signatureFile.arrayBuffer()
+        );
+      }
 
       const {
         error: uploadError,
@@ -229,7 +302,7 @@ export async function POST(request) {
         .from('signatures')
         .upload(
           path,
-          Buffer.from(arrayBuffer),
+          signatureBytes,
           {
             contentType: 'image/png',
           }
