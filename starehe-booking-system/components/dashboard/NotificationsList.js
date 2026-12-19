@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
@@ -67,10 +68,15 @@ export default function NotificationsList({ bookingLinkBase } = {}) {
   }, []);
 
   async function load() {
-    setLoading(true);
+    const cached = peekCached('/api/notifications');
+    if (cached) {
+      setNotifications(cached.notifications || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/notifications');
-      const data = await res.json();
+      const { data } = await fetchCached('/api/notifications');
       setNotifications(data.notifications || []);
     } catch (err) {
       console.error(err);

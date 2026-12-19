@@ -1,6 +1,8 @@
 'use client';
 
+import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { LuBoxes, LuProjector, LuBus, LuMonitor, LuCircleCheck } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
@@ -83,6 +85,7 @@ function ReturnForm({ booking, onReturned }) {
 }
 
 export default function InventoryPage() {
+  const router = useRouter();
   const [resources, setResources] = useState([]);
   const [heldBookings, setHeldBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -92,11 +95,20 @@ export default function InventoryPage() {
   }, []);
 
   async function load() {
-    setLoading(true);
+    const cachedRes = peekCached('/api/inventory');
+    const cachedMine = peekCached('/api/inventory/mine');
+    if (cachedRes && cachedMine) {
+      setResources(cachedRes.resources || []);
+      setHeldBookings(cachedMine.heldBookings || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const [resRes, mineRes] = await Promise.all([fetch('/api/inventory'), fetch('/api/inventory/mine')]);
-      const resData = await resRes.json();
-      const mineData = await mineRes.json();
+      const [{ data: resData }, { data: mineData }] = await Promise.all([
+        fetchCached('/api/inventory'),
+        fetchCached('/api/inventory/mine'),
+      ]);
       setResources(resData.resources || []);
       setHeldBookings(mineData.heldBookings || []);
     } catch (err) {
@@ -109,6 +121,8 @@ export default function InventoryPage() {
 
   function handleReturned(bookingId) {
     setHeldBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    clearClientCache('/api/inventory');
+    router.refresh();
   }
 
   const grouped = resources.reduce((acc, r) => {

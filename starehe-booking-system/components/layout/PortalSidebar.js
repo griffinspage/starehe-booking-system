@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { LuLogOut, LuMenu, LuX } from 'react-icons/lu';
 import { createClient } from '@/lib/supabase/client';
+import { clearClientCache } from '@/lib/clientCache';
 
 function initials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -43,6 +44,7 @@ export default function PortalSidebar({ portalLabel, sections, user }) {
   async function handleLogout() {
     const supabase = createClient();
     await supabase.auth.signOut();
+    clearClientCache();
     router.push('/patron/login');
     router.refresh();
   }

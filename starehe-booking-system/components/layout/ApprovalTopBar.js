@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { LuLogOut } from 'react-icons/lu';
 import { createClient } from '@/lib/supabase/client';
+import { clearClientCache } from '@/lib/clientCache';
 import { Crest } from '@/components/layout/PortalSidebar';
 
 /** Slim header for admins opening a read-only approval review page. */
@@ -12,6 +13,7 @@ export default function ApprovalTopBar() {
   async function handleLogout() {
     const supabase = createClient();
     await supabase.auth.signOut();
+    clearClientCache();
     router.push('/patron/login');
     router.refresh();
   }

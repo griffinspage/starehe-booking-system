@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -17,10 +18,16 @@ export default function ApprovalReviewPage() {
   const [flaggingId, setFlaggingId] = useState(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const url = `/api/approvals/review?bookingId=${encodeURIComponent(bookingId)}`;
+    const cached = peekCached(url);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch(`/api/approvals/review?bookingId=${encodeURIComponent(bookingId)}`, { cache: 'no-store' });
-      const json = await res.json();
+      const { res, data: json } = await fetchCached(url);
       if (!res.ok) {
         toast.error(json.error || 'Could not load this booking.');
         return;

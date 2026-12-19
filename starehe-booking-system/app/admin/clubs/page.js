@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LuShieldCheck } from 'react-icons/lu';
@@ -15,10 +16,17 @@ export default function ManageClubsPage() {
   }, []);
 
   async function load() {
-    setLoading(true);
+    // Show the last-loaded data at once; fresh data replaces it below.
+    const url = '/api/admin/clubs';
+    const cached = peekCached(url);
+    if (cached) {
+      setClubs(cached.clubs || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/admin/clubs');
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
       if (!res.ok) {
         toast.error(data.error || 'Could not load clubs.');
         return;

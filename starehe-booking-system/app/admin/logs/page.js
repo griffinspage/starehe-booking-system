@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LuScrollText } from 'react-icons/lu';
@@ -43,10 +44,17 @@ export default function ViewLogsPage() {
   }, [action]);
 
   async function load() {
-    setLoading(true);
+    // Show the last-loaded data at once; fresh data replaces it below.
+    const url = `/api/admin/logs?action=${action}`;
+    const cached = peekCached(url);
+    if (cached) {
+      setLogs(cached.logs || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch(`/api/admin/logs?action=${action}`);
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
       if (!res.ok) {
         toast.error(data.error || 'Could not load logs.');
         return;

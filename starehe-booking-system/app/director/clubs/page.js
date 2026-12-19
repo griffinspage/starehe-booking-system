@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -103,9 +104,13 @@ export default function DirectorClubsPage() {
   const [modal, setModal] = useState(null); // { type: 'suspend'|'reinstate', club }
 
   const load = useCallback(async () => {
+    const cached = peekCached('/api/director/clubs');
+    if (cached) {
+      setClubs(cached.clubs || []);
+      setLoading(false);
+    }
     try {
-      const res = await fetch('/api/director/clubs', { cache: 'no-store' });
-      const data = await res.json();
+      const { res, data } = await fetchCached('/api/director/clubs');
       if (!res.ok) throw new Error(data.error);
       setClubs(data.clubs || []);
     } catch (err) {
@@ -137,6 +142,7 @@ export default function DirectorClubsPage() {
           ? `${club.clubName} suspended. The patron will see your note on their dashboard.`
           : `${club.clubName} reinstated. The patron can book again.`
       );
+      clearClientCache('/api/director');
       await load();
       return true;
     } catch (err) {

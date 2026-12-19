@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LuUndo2, LuCircleCheck, LuWrench } from 'react-icons/lu';
@@ -17,10 +18,17 @@ export default function ApproveReturnsPage() {
   }, []);
 
   async function load() {
-    setLoading(true);
+    // Show the last-loaded data at once; fresh data replaces it below.
+    const url = '/api/admin/returns';
+    const cached = peekCached(url);
+    if (cached) {
+      setResources(cached.resources || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/admin/returns');
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
       if (!res.ok) {
         toast.error(data.error || 'Could not load returns.');
         return;

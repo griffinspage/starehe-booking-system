@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
@@ -66,12 +67,17 @@ export default function DirectorOverview() {
 
   useEffect(() => {
     (async () => {
+      const cached = peekCached('/api/director/overview');
+      if (cached) {
+        setOverview(cached);
+        setTermId(pickDefaultTerm(cached.terms)?.id || null);
+        setLoading(false);
+      }
       try {
-        const res = await fetch('/api/director/overview', { cache: 'no-store' });
-        const data = await res.json();
+        const { res, data } = await fetchCached('/api/director/overview');
         if (!res.ok) throw new Error(data.error);
         setOverview(data);
-        setTermId(pickDefaultTerm(data.terms)?.id || null);
+        setTermId((current) => (data.terms.some((t) => t.id === current) ? current : pickDefaultTerm(data.terms)?.id || null));
       } catch (err) {
         console.error(err);
         toast.error('Could not load the overview.');
@@ -102,11 +108,13 @@ export default function DirectorOverview() {
       setStats(null);
       return;
     }
+    const params = new URLSearchParams({ from: period.from, to: period.to, bucket: period.bucket, basis });
+    const url = `/api/director/stats?${params}`;
+    const cached = peekCached(url);
+    if (cached) setStats(cached);
     setStatsLoading(true);
     try {
-      const params = new URLSearchParams({ from: period.from, to: period.to, bucket: period.bucket, basis });
-      const res = await fetch(`/api/director/stats?${params}`, { cache: 'no-store' });
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
       if (!res.ok) throw new Error(data.error);
       setStats(data);
     } catch (err) {

@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { LuUsers, LuUserPlus, LuTrash2 } from 'react-icons/lu';
@@ -46,10 +47,17 @@ export default function ManageUsersPage() {
   }, []);
 
   async function load() {
-    setLoading(true);
+    // Show the last-loaded data at once; fresh data replaces it below.
+    const url = '/api/admin/users';
+    const cached = peekCached(url);
+    if (cached) {
+      setUsers(cached.users || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/admin/users');
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
       if (!res.ok) {
         toast.error(data.error || 'Could not load users.');
         return;

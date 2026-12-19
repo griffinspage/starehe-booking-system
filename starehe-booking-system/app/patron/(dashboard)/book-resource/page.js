@@ -91,6 +91,7 @@ export default function BookResourcePage() {
       }
 
       toast.success('Function booked! Continue to the Master List.');
+      router.refresh(); // dashboard counts must not come from the 30 s page cache
       router.replace(`/patron/master-list?bookingId=${data.booking.id}`);
     } catch (err) {
       console.error(err);

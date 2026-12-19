@@ -1,5 +1,6 @@
 'use client';
 
+import { clearClientCache } from '@/lib/clientCache';
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -134,6 +135,8 @@ function RequisitionContent() {
     const ok = await save(true);
     if (ok) {
       toast.success('Requisition submitted for approval.');
+      clearClientCache('/api/bookings/mine');
+      router.refresh(); // dashboard must not come from the 30 s page cache
       router.push('/patron/my-bookings');
     }
   }

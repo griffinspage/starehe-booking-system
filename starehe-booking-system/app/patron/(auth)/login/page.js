@@ -14,6 +14,7 @@ import Button from '@/components/ui/Button';
 import AuthShell from '@/components/auth/AuthShell';
 import BrandLoader from '@/components/brand/BrandLoader';
 import { createClient } from '@/lib/supabase/client';
+import { clearClientCache } from '@/lib/clientCache';
 import { patronLoginSchema } from '@/utils/validation';
 
 // Everyone with an account signs in here; where they land depends on their role.
@@ -51,6 +52,7 @@ function LoginForm() {
   // fresh ('local' leaves the user's other devices signed in).
   useEffect(() => {
     setValue('remember', readRememberPref());
+    clearClientCache();
     const supabase = createClient();
     supabase.auth.signOut({ scope: 'local' }).finally(() => setReady(true));
   }, [setValue]);

@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -16,10 +17,17 @@ export default function AdminOverviewPage() {
   }, []);
 
   async function load() {
-    setLoading(true);
+    // Show the last-loaded data at once; fresh data replaces it below.
+    const url = '/api/admin/stats';
+    const cached = peekCached(url);
+    if (cached) {
+      setStats(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/admin/stats');
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
       if (!res.ok) {
         toast.error(data.error || 'Could not load stats.');
         return;

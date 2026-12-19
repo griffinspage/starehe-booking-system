@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
@@ -268,11 +269,18 @@ export default function ApprovalQueue({ stage }) {
   const [sort, setSort] = useState('soonest');
 
   const loadQueue = useCallback(async ({ quiet = false } = {}) => {
-    if (quiet) setRefreshing(true);
+    const cached = quiet ? null : peekCached('/api/approvals/queue');
+    if (cached) {
+      // Show the last-loaded queue at once; fresh data replaces it below.
+      setItems(cached.items || []);
+      setUpstreamCount(cached.upstreamCount || 0);
+      setSuspended(cached.suspended || []);
+      setLoading(false);
+      setRefreshing(true);
+    } else if (quiet) setRefreshing(true);
     else setLoading(true);
     try {
-      const res = await fetch('/api/approvals/queue', { cache: 'no-store' });
-      const data = await res.json();
+      const { res, data } = await fetchCached('/api/approvals/queue');
       if (!res.ok) throw new Error(data.error);
       setItems(data.items || []);
       setUpstreamCount(data.upstreamCount || 0);
@@ -362,6 +370,7 @@ export default function ApprovalQueue({ stage }) {
 
   function handleDecided(approvalId) {
     setItems((prev) => prev.filter((a) => a.approvalId !== approvalId));
+    clearClientCache('/api/approvals'); // never re-show a decided request
     setExpandedId(null);
     window.dispatchEvent(new Event('approvals:changed'));
   }

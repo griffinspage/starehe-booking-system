@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { LuLayoutDashboard, LuClipboardCheck, LuHistory, LuSignature, LuBellRing } from 'react-icons/lu';
@@ -11,7 +12,7 @@ const POLL_MS = 60 * 1000;
 const NAV_REFRESH_MS = 30 * 1000;
 
 export default function ApprovalSidebar({ stage, role, name }) {
-  const [counts, setCounts] = useState({ pendingCount: 0, unreadCount: 0 });
+  const [counts, setCounts] = useState(() => peekCached('/api/approvals/dashboard?summary=1') || { pendingCount: 0, unreadCount: 0 });
   const pathname = usePathname();
   const base = `/approvals/${stage}`;
 
@@ -20,8 +21,8 @@ export default function ApprovalSidebar({ stage, role, name }) {
   const refreshCounts = useCallback(async () => {
     lastRefresh.current = Date.now();
     try {
-      const res = await fetch('/api/approvals/dashboard?summary=1', { cache: 'no-store' });
-      if (res.ok) setCounts(await res.json());
+      const { res, data } = await fetchCached('/api/approvals/dashboard?summary=1');
+      if (res.ok) setCounts(data);
     } catch {
       /* badges are best-effort */
     }

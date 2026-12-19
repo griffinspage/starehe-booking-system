@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
@@ -40,13 +41,20 @@ export default function MyBookingsPage() {
   }, [status, q]);
 
   async function load() {
-    setLoading(true);
+    const params = new URLSearchParams();
+    if (status !== 'all') params.set('status', status);
+    if (q) params.set('q', q);
+    const url = `/api/bookings/mine?${params.toString()}`;
+    const cached = peekCached(url);
+    if (cached) {
+      setBookings(cached.bookings || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const params = new URLSearchParams();
-      if (status !== 'all') params.set('status', status);
-      if (q) params.set('q', q);
-      const res = await fetch(`/api/bookings/mine?${params.toString()}`);
-      const data = await res.json();
+      const { res, data } = await fetchCached(url);
+      if (!res.ok) throw new Error(data.error);
       setBookings(data.bookings || []);
     } catch (err) {
       console.error(err);

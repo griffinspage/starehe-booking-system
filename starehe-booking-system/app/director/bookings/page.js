@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
@@ -121,10 +122,14 @@ function DirectorBookings() {
   const [modal, setModal] = useState(null); // { type: 'suspend'|'lift', booking }
 
   const load = useCallback(async ({ quiet = false } = {}) => {
+    const cached = quiet ? null : peekCached('/api/director/bookings');
+    if (cached) {
+      setBookings(cached.bookings || []);
+      setLoading(false);
+    }
     if (quiet) setRefreshing(true);
     try {
-      const res = await fetch('/api/director/bookings', { cache: 'no-store' });
-      const data = await res.json();
+      const { res, data } = await fetchCached('/api/director/bookings');
       if (!res.ok) throw new Error(data.error);
       setBookings(data.bookings || []);
     } catch (err) {
@@ -186,6 +191,7 @@ function DirectorBookings() {
           ? 'Booking suspended. All approvers and the patron have been notified.'
           : 'Suspension lifted. The booking continues where it stopped.'
       );
+      clearClientCache('/api/director');
       await load({ quiet: true });
       loadDetails(booking.bookingId);
       return true;

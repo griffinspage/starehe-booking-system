@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -27,9 +28,13 @@ export default function DirectorTermsPage() {
   const [deleting, setDeleting] = useState(null);
 
   const load = useCallback(async () => {
+    const cached = peekCached('/api/director/terms');
+    if (cached) {
+      setTerms(cached.terms || []);
+      setLoading(false);
+    }
     try {
-      const res = await fetch('/api/director/terms', { cache: 'no-store' });
-      const data = await res.json();
+      const { res, data } = await fetchCached('/api/director/terms');
       if (!res.ok) throw new Error(data.error);
       setTerms(data.terms || []);
     } catch (err) {
@@ -78,6 +83,7 @@ export default function DirectorTermsPage() {
       }
       toast.success(editing.id ? 'Term updated.' : 'Term saved. It is now available in your reports.');
       setEditing(null);
+      clearClientCache('/api/director');
       await load();
     } catch (err) {
       console.error(err);
@@ -98,6 +104,7 @@ export default function DirectorTermsPage() {
       }
       toast.success(`${t.name} deleted.`);
       setTerms((prev) => prev.filter((x) => x.id !== t.id));
+      clearClientCache('/api/director');
     } finally {
       setDeleting(null);
     }

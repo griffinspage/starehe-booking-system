@@ -209,6 +209,7 @@ function MasterListContent() {
         return false;
       }
 
+      router.refresh(); // dashboard "needs attention" reflects this save
       return true;
     } catch (err) {
       console.error(err);

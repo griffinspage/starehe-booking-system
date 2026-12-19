@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
@@ -68,15 +69,21 @@ export default function ApproverDashboard({ params }) {
 
   useEffect(() => {
     async function load() {
+      const cachedDash = peekCached('/api/approvals/dashboard');
+      const cachedSig = peekCached('/api/approvals/signature');
+      if (cachedDash) {
+        setData(cachedDash);
+        if (cachedSig) setHasSignature(cachedSig.hasSignature);
+        setLoading(false);
+      }
       try {
-        const [dashRes, sigRes] = await Promise.all([
-          fetch('/api/approvals/dashboard', { cache: 'no-store' }),
-          fetch('/api/approvals/signature', { cache: 'no-store' }),
+        const [{ res: dashRes, data: dash }, { res: sigRes, data: sig }] = await Promise.all([
+          fetchCached('/api/approvals/dashboard'),
+          fetchCached('/api/approvals/signature'),
         ]);
-        const dash = await dashRes.json();
         if (!dashRes.ok) throw new Error(dash.error);
         setData(dash);
-        if (sigRes.ok) setHasSignature((await sigRes.json()).hasSignature);
+        if (sigRes.ok) setHasSignature(sig.hasSignature);
       } catch (err) {
         console.error(err);
         toast.error('Could not load your dashboard.');

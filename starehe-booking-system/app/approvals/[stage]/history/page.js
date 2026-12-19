@@ -1,5 +1,6 @@
 'use client';
 
+import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
@@ -60,9 +61,15 @@ export default function ApprovalHistoryPage() {
 
   useEffect(() => {
     async function load() {
+      const url = '/api/approvals/history';
+      const cached = peekCached(url);
+      if (cached) {
+        setItems(cached.items || []);
+        setTruncated(!!cached.truncated);
+        setLoading(false);
+      }
       try {
-        const res = await fetch('/api/approvals/history', { cache: 'no-store' });
-        const data = await res.json();
+        const { res, data } = await fetchCached(url);
         if (!res.ok) throw new Error(data.error);
         setItems(data.items || []);
         setTruncated(!!data.truncated);
