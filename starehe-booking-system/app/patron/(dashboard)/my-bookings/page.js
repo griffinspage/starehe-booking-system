@@ -3,7 +3,7 @@
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuListChecks, LuSearch, LuDownload } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
@@ -58,7 +58,7 @@ export default function MyBookingsPage() {
       setBookings(data.bookings || []);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load your bookings.');
+      notify.error("Couldn't load your bookings", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -80,12 +80,12 @@ export default function MyBookingsPage() {
 
   async function downloadPdf(booking) {
     if (!booking.pdf_path) {
-      toast.error('PDF not generated yet — it appears once the Welfare Head approves.');
+      notify.info('PDF not ready yet', 'It is created as soon as the Head of Student Welfare gives final approval.');
       return;
     }
     const url = await fetchPdfUrl(booking.id);
     if (!url) {
-      toast.error('Could not fetch the PDF link.');
+      notify.error("Couldn't open the PDF", 'Please try again in a moment.');
       return;
     }
     window.open(url, '_blank', 'noopener,noreferrer');

@@ -3,7 +3,8 @@
 import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
+import { confirmAction } from '@/lib/confirm';
 import { LuPlus, LuPencil, LuTrash2, LuCalendarRange } from 'react-icons/lu';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -39,7 +40,7 @@ export default function DirectorTermsPage() {
       setTerms(data.terms || []);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load term dates.');
+      notify.error("Couldn't load term dates", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -81,7 +82,7 @@ export default function DirectorTermsPage() {
         setError(data.error || 'Could not save the term.');
         return;
       }
-      toast.success(editing.id ? 'Term updated.' : 'Term saved. It is now available in your reports.');
+      editing.id ? notify.success('Term updated', 'Reports now use the new dates.') : notify.success('Term saved', 'It is now available in your Term reports.');
       setEditing(null);
       clearClientCache('/api/director');
       await load();
@@ -99,10 +100,10 @@ export default function DirectorTermsPage() {
       const res = await fetch(`/api/director/terms/${t.id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data.error || 'Could not delete the term.');
+        notify.fromResponse(data, "Couldn't delete the term");
         return;
       }
-      toast.success(`${t.name} deleted.`);
+      notify.success('Term deleted', `${t.name} has been removed.`);
       setTerms((prev) => prev.filter((x) => x.id !== t.id));
       clearClientCache('/api/director');
     } finally {
@@ -166,8 +167,14 @@ export default function DirectorTermsPage() {
                     <LuPencil className="h-4 w-4" />
                   </button>
                   <button
-                    onClick={() => {
-                      if (window.confirm(`Delete ${t.name}? Reports for this term will no longer be available.`)) remove(t);
+                    onClick={async () => {
+                      const ok = await confirmAction({
+                        title: `Delete ${t.name}?`,
+                        message: 'Term reports for these dates will no longer be available. Bookings are not affected.',
+                        confirmLabel: 'Delete term',
+                        tone: 'danger',
+                      });
+                      if (ok) remove(t);
                     }}
                     disabled={deleting === t.id}
                     className={clsx('rounded-lg p-2 text-ink-muted hover:bg-ember-50 hover:text-ember', deleting === t.id && 'opacity-50')}

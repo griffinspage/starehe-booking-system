@@ -2,7 +2,8 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
+import { confirmAction } from '@/lib/confirm';
 import { LuBoxes, LuPlus, LuTrash2 } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -36,13 +37,13 @@ export default function ManageResourcesPage() {
     try {
       const { res, data } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(data.error || 'Could not load resources.');
+        notify.fromResponse(data, "Couldn't load resources");
         return;
       }
       setResources(data.resources || []);
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setLoading(false);
     }
@@ -51,7 +52,7 @@ export default function ManageResourcesPage() {
   async function createResource(e) {
     e.preventDefault();
     if (!form.identifier.trim()) {
-      toast.error('Enter an identifier, e.g. "Projector-04".');
+      notify.warning('Identifier needed', 'Give the resource a name people will recognise, e.g. "Projector-04".');
       return;
     }
     setCreating(true);
@@ -63,15 +64,15 @@ export default function ManageResourcesPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Could not create the resource.');
+        notify.fromResponse(data, "Couldn't create the resource");
         return;
       }
       setResources((prev) => [...prev, data.resource]);
       setForm({ resourceType: form.resourceType, identifier: '', location: '' });
-      toast.success('Resource added.');
+      notify.success('Resource added', 'It is now available for booking.');
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setCreating(false);
     }
@@ -85,20 +86,27 @@ export default function ManageResourcesPage() {
       body: JSON.stringify({ status }),
     });
     if (!res.ok) {
-      toast.error('Could not update status.');
+      notify.error("Couldn't update the status", 'Please try again.');
       load();
     }
   }
 
   async function deleteResource(id) {
-    if (!confirm('Remove this resource permanently?')) return;
+    const item = resources.find((r) => r.id === id);
+    const ok = await confirmAction({
+      title: 'Remove this resource?',
+      message: `${item?.identifier || item?.resource_name || 'It'} will no longer be available for booking. This can't be undone.`,
+      confirmLabel: 'Remove resource',
+      tone: 'danger',
+    });
+    if (!ok) return;
     const res = await fetch(`/api/admin/resources/${id}`, { method: 'DELETE' });
     if (!res.ok) {
-      toast.error('Could not delete the resource.');
+      notify.error("Couldn't remove the resource", 'It may still be linked to bookings.');
       return;
     }
     setResources((prev) => prev.filter((r) => r.id !== id));
-    toast.success('Resource removed.');
+    notify.success('Resource removed');
   }
 
   return (

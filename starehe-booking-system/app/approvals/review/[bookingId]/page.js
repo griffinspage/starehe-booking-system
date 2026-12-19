@@ -3,7 +3,7 @@
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuArrowLeft } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
@@ -29,13 +29,13 @@ export default function ApprovalReviewPage() {
     try {
       const { res, data: json } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(json.error || 'Could not load this booking.');
+        notify.fromResponse(json, "Couldn't load this booking");
         return;
       }
       setData(json);
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setLoading(false);
     }
@@ -55,17 +55,17 @@ export default function ApprovalReviewPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json.error || 'Could not update the flag.');
+        notify.fromResponse(json, "Couldn't update the flag");
         return;
       }
       setData((prev) => ({
         ...prev,
         students: prev.students.map((s) => (s.id === studentId ? json.student : s)),
       }));
-      toast.success(flagType ? 'Student flagged.' : 'Flag cleared.');
+      flagType ? notify.success('Student flagged', 'Other approvers will see the flag.') : notify.success('Flag cleared');
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setFlaggingId(null);
     }

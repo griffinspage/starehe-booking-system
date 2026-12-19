@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuTable, LuPenLine } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
@@ -93,7 +93,7 @@ function MasterListContent() {
         if (data.students?.length) setInitialRows(data.students.map(studentToRow));
       } catch (err) {
         console.error(err);
-        toast.error('Could not load the master list.');
+        notify.error("Couldn't load the master list", 'Please refresh the page to try again.');
       } finally {
         setLoading(false);
       }
@@ -114,7 +114,7 @@ function MasterListContent() {
   const requestInsert = useCallback(
     (index, side) => {
       if (columns.length >= MAX_COLUMNS) {
-        toast.error(`A master list can have at most ${MAX_COLUMNS} columns.`);
+        notify.warning('Column limit reached', `A master list can have up to ${MAX_COLUMNS} columns.`);
         return;
       }
       setNameDialog({ mode: 'insert', index, side, value: '', error: '' });
@@ -127,7 +127,7 @@ function MasterListContent() {
       const col = columns[index];
       if (!col) return;
       if (isRequiredKey(col.key)) {
-        toast.error(`"${col.label}" is required and can't be deleted — you can rename it instead.`);
+        notify.warning('This column is required', `"${col.label}" can't be deleted, but you can rename it.`);
         return;
       }
       setDeleteIndex(index);
@@ -174,14 +174,14 @@ function MasterListContent() {
     // Never save while the spreadsheet is still loading — an empty read
     // would otherwise replace the saved student list.
     if (!gridRef.current) {
-      toast.error('The student list is still loading — please try again in a moment.');
+      notify.info('Still loading', 'The student list is still loading — try again in a moment.');
       return false;
     }
     const rows = gridRef.current.getRows();
     const { bad, labels } = findIncompleteRows(rows);
     if (bad.length > 0) {
       const list = bad.length > 6 ? `${bad.slice(0, 6).join(', ')} and ${bad.length - 6} more` : bad.join(', ');
-      toast.error(`Row${bad.length > 1 ? 's' : ''} ${list}: fill in both ${labels}.`, { duration: 6000 });
+      notify.warning(`Incomplete row${bad.length > 1 ? 's' : ''}`, `Row${bad.length > 1 ? 's' : ''} ${list}: fill in both ${labels}.`);
       return false;
     }
 
@@ -194,7 +194,7 @@ function MasterListContent() {
       });
       const headerData = await headerRes.json();
       if (!headerRes.ok) {
-        toast.error(headerData.error || 'Could not save the master list details.');
+        notify.fromResponse(headerData, "Couldn't save the master list details");
         return false;
       }
 
@@ -205,7 +205,7 @@ function MasterListContent() {
       });
       const rowsData = await rowsRes.json();
       if (!rowsRes.ok) {
-        toast.error(rowsData.error || 'Could not save the student list.');
+        notify.fromResponse(rowsData, "Couldn't save the student list");
         return false;
       }
 
@@ -213,7 +213,7 @@ function MasterListContent() {
       return true;
     } catch (err) {
       console.error(err);
-      toast.error('Network error while saving.');
+      notify.network();
       return false;
     } finally {
       setSaving(false);
@@ -222,20 +222,20 @@ function MasterListContent() {
 
   async function handleSaveDraft() {
     const ok = await saveAll({ submit: false });
-    if (ok) toast.success('Draft saved.');
+    if (ok) notify.success('Draft saved', 'You can come back and finish it any time.');
   }
 
   async function handleContinue() {
     if (!header.functionName || !header.clubName || !header.functionDate) {
-      toast.error('Fill in Function Name, Club Name and Date of Function before continuing.');
+      notify.warning('A few details are missing', 'Fill in the function name, club name and date before continuing.');
       return;
     }
     if (!header.departureTime) {
-      toast.error('Set the Departure Time (with AM or PM) before continuing — the requisition uses it.');
+      notify.warning('Departure time needed', 'Choose the departure time, including AM or PM — the requisition uses it.');
       return;
     }
     if ((gridRef.current?.countFilled() ?? 0) === 0) {
-      toast.error('Add at least one student to the list before continuing.');
+      notify.warning('No students yet', 'Add at least one student to the list before continuing.');
       return;
     }
     const ok = await saveAll({ submit: true });

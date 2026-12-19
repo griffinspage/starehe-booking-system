@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import Input from '@/components/ui/Input';
 import PasswordInput from '@/components/ui/PasswordInput';
 import RememberMe, { readRememberPref, saveRememberPref } from '@/components/auth/RememberMe';
@@ -64,7 +64,9 @@ function LoginForm() {
     const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
 
     if (error) {
-      toast.error(error.message === 'Invalid login credentials' ? 'Incorrect email or password.' : error.message);
+      error.message === 'Invalid login credentials'
+        ? notify.error('Incorrect email or password', 'Check both and try again, or reset your password.')
+        : notify.error("Couldn't sign you in", error.message);
       setSubmitting(false);
       return;
     }
@@ -74,7 +76,7 @@ function LoginForm() {
 
     const { data: profile } = await supabase.from('users').select('role').eq('id', authData.user.id).single();
 
-    toast.success('Welcome back!');
+    notify.success('Signed in', 'Taking you to your dashboard…', { duration: 2500 });
 
     const destination =
       safeRedirect(searchParams.get('redirectedFrom')) || ROLE_REDIRECTS[profile?.role] || '/patron/dashboard';

@@ -2,7 +2,7 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import Link from 'next/link';
 import { LuArrowRight } from 'react-icons/lu';
 import StatCard from '@/components/ui/StatCard';
@@ -29,13 +29,13 @@ export default function AdminOverviewPage() {
     try {
       const { res, data } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(data.error || 'Could not load stats.');
+        notify.fromResponse(data, "Couldn't load stats");
         return;
       }
       setStats(data);
     } catch (err) {
       console.error(err);
-      toast.error('Network error loading the dashboard.');
+      notify.network();
     } finally {
       setLoading(false);
     }

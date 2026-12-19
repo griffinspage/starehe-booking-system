@@ -162,7 +162,11 @@ export async function POST(request) {
     // so this system step uses the service-role client.
     if (submit && !alreadySubmitted) {
       const admin = createAdminClient();
-      const { data: sm1Users } = await admin.from('users').select('id').eq('role', 'sm1');
+      const [{ data: sm1Users }, { data: ml }] = await Promise.all([
+        admin.from('users').select('id').eq('role', 'sm1'),
+        admin.from('master_lists').select('function_name, club_name').eq('booking_id', bookingId).maybeSingle(),
+      ]);
+      const what = ml?.function_name ? `"${ml.function_name}"${ml.club_name ? ` from ${ml.club_name}` : ''}` : 'A new club function';
 
       if (sm1Users && sm1Users.length > 0) {
         await admin.from('notifications').insert(
@@ -170,7 +174,8 @@ export async function POST(request) {
             user_id: u.id,
             booking_id: bookingId,
             type: 'pending_approval',
-            message: 'A new club function is awaiting your approval.',
+            title: 'New request in your queue',
+            message: `${what} has been submitted and is ready for your signature.`,
           }))
         );
       }

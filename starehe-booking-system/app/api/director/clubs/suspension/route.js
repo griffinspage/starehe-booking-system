@@ -60,7 +60,7 @@ export async function POST(request) {
           user_id: patronId,
           type: 'club_suspended',
           title: 'Club suspended by the Director',
-          message: `The Director has suspended ${clubName}. New bookings are paused. Director's note: ${note}`,
+          message: `New bookings for ${clubName} are paused. Director's note: ${note}`,
         },
       ]);
       return NextResponse.json({ suspension: { id: row.id, note, suspendedAt: row.suspended_at } });
@@ -85,7 +85,7 @@ export async function POST(request) {
         user_id: patronId,
         type: 'club_reinstated',
         title: 'Club reinstated',
-        message: `The Director has reinstated ${clubName}. You can book resources again.${note ? ` Note: ${note}` : ''}`,
+        message: `${clubName} can book resources again.${note ? ` Note: ${note}` : ''}`,
       },
     ]);
     return NextResponse.json({ suspension: null });

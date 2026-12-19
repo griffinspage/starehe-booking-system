@@ -76,14 +76,14 @@ export async function POST(request) {
           booking_id: bookingId,
           type: 'booking_suspended',
           title: 'Suspended by Director',
-          message: `Suspended by Director: ${label}. Reason: ${reason}. No approvals can be recorded until it is lifted.`,
+          message: `${label} is on hold. Reason: ${reason}. It can't be signed until the suspension is lifted.`,
         })),
         {
           user_id: booking.club_patron_id,
           booking_id: bookingId,
           type: 'booking_suspended',
           title: 'Booking suspended by the Director',
-          message: `The Director has suspended your booking ${label}. Reason: ${reason}`,
+          message: `${label} is on hold. Reason: ${reason}`,
         },
       ]);
 
@@ -112,14 +112,14 @@ export async function POST(request) {
         booking_id: bookingId,
         type: 'booking_reinstated',
         title: 'Suspension lifted',
-        message: `The Director lifted the suspension on ${label}. It continues from where it stopped.${extra}`,
+        message: `${label} is active again and continues from where it stopped.${extra}`,
       })),
       {
         user_id: booking.club_patron_id,
         booking_id: bookingId,
         type: 'booking_reinstated',
         title: 'Suspension lifted',
-        message: `The Director lifted the suspension on your booking ${label}.${extra}`,
+        message: `${label} is active again and continues through approval.${extra}`,
       },
     ]);
 

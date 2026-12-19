@@ -4,7 +4,7 @@ import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuCircleCheck, LuCircleX, LuArrowRight, LuSignature, LuTimer, LuChartColumn, LuOctagonPause } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatCard from '@/components/ui/StatCard';
@@ -86,7 +86,7 @@ export default function ApproverDashboard({ params }) {
         if (sigRes.ok) setHasSignature(sig.hasSignature);
       } catch (err) {
         console.error(err);
-        toast.error('Could not load your dashboard.');
+        notify.error("Couldn't load your dashboard", 'Please refresh the page to try again.');
       } finally {
         setLoading(false);
       }

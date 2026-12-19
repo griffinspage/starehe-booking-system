@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import Button from '@/components/ui/Button';
 import PasswordInput from '@/components/ui/PasswordInput';
 import PasswordStrength from '@/components/auth/PasswordStrength';
@@ -62,16 +62,16 @@ export default function ResetPasswordPage() {
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) {
-        toast.error(error.message);
+        notify.error("Couldn't update your password", error.message);
         return;
       }
 
-      toast.success('Password updated. Please sign in.');
+      notify.success('Password updated', 'Sign in with your new password.');
       await supabase.auth.signOut({ scope: 'local' });
       router.push('/patron/login');
     } catch (err) {
       console.error(err);
-      toast.error('Something went wrong — please try again.');
+      notify.network();
     } finally {
       setSubmitting(false);
     }

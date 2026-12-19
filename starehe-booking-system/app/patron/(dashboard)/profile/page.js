@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuUserRound, LuCamera, LuLock } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
@@ -96,11 +96,11 @@ export default function ProfilePage() {
 
       setPatronName(name);
       setClubName(club);
-      toast.success('Profile updated.');
+      notify.success('Profile saved');
       router.refresh(); // sidebar shows the new name
     } catch (err) {
       console.error(err);
-      toast.error('Could not save your details.');
+      notify.error("Couldn't save your details", 'Please try again.');
     } finally {
       setSaving(false);
     }
@@ -136,10 +136,10 @@ if (uploadError) throw uploadError;
       if (updateError) throw updateError;
 
       setAvatarUrl(url);
-      toast.success('Profile picture updated.');
+      notify.success('Photo updated');
     } catch (err) {
       console.error(err);
-      toast.error('Could not upload the image.');
+      notify.error("Couldn't upload the photo", 'Use a JPG or PNG image of a few MB at most.');
     } finally {
       setUploadingAvatar(false);
     }
@@ -148,11 +148,11 @@ if (uploadError) throw uploadError;
   async function changePassword() {
     const problem = passwordProblem(newPassword, { email, name: patronName, clubName });
     if (problem) {
-      toast.error(problem);
+      notify.warning('Choose a stronger password', problem);
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error('Passwords do not match.');
+      notify.warning("Passwords don't match", 'Type the same new password in both boxes.');
       return;
     }
 
@@ -162,12 +162,12 @@ if (uploadError) throw uploadError;
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
-      toast.success('Password changed.');
+      notify.success('Password changed', 'Use it the next time you sign in.');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err) {
       console.error(err);
-      toast.error(err.message || 'Could not change your password.');
+      notify.error("Couldn't change your password", err.message || 'Please try again.');
     } finally {
       setChangingPassword(false);
     }

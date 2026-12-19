@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuMailCheck } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import PasswordInput from '@/components/ui/PasswordInput';
@@ -44,14 +44,14 @@ export default function SignupPage() {
       });
 
       if (error) {
-        toast.error(error.message);
+        notify.error("Couldn't create your account", error.message);
         return;
       }
 
       // Email confirmation off → already signed in; on → ask them to confirm.
       if (data.session) {
         applyRememberMe(remember);
-        toast.success('Account created. Welcome!');
+        notify.success('Welcome to Starehe SBMS', 'Your patron account is ready.');
         router.push('/patron/dashboard');
         router.refresh();
         return;
@@ -59,7 +59,7 @@ export default function SignupPage() {
       setSentTo(email);
     } catch (err) {
       console.error(err);
-      toast.error('Something went wrong creating your account.');
+      notify.network();
     } finally {
       setSubmitting(false);
     }

@@ -2,7 +2,8 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
+import { confirmAction } from '@/lib/confirm';
 import { LuUsers, LuUserPlus, LuTrash2 } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import { generateStrongPassword } from '@/utils/passwordPolicy';
@@ -59,13 +60,13 @@ export default function ManageUsersPage() {
     try {
       const { res, data } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(data.error || 'Could not load users.');
+        notify.fromResponse(data, "Couldn't load users");
         return;
       }
       setUsers(data.users || []);
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setLoading(false);
     }
@@ -74,7 +75,7 @@ export default function ManageUsersPage() {
   async function createUser(e) {
     e.preventDefault();
     if (!form.email.trim()) {
-      toast.error('Enter an email address.');
+      notify.warning('Email address needed', 'Enter the email the person will sign in with.');
       return;
     }
 
@@ -88,17 +89,17 @@ export default function ManageUsersPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        toast.error(data.error || 'Could not create the account.');
+        notify.fromResponse(data, "Couldn't create the account");
         return;
       }
 
       setUsers((prev) => [data.user, ...prev]);
       setLastCreated({ email: form.email, password: form.password, role: form.role });
       setForm({ email: '', fullName: '', role: 'sm1', password: generatePassword() });
-      toast.success('Account created — share the temporary password with them securely.');
+      notify.success('Account created', 'Share the temporary password privately — they can change it from their profile.');
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setCreating(false);
     }
@@ -116,27 +117,34 @@ export default function ManageUsersPage() {
 
     if (!res.ok) {
       const data = await res.json();
-      toast.error(data.error || 'Could not update the role.');
+      notify.fromResponse(data, "Couldn't update the role");
       setUsers(previous); // revert on failure
       return;
     }
 
-    toast.success('Role updated — they now have access to their queue immediately.');
+    notify.success('Role updated', 'They will see their new portal the next time they sign in.');
   }
 
   async function deleteUser(id) {
-    if (!confirm('Remove this account permanently? This cannot be undone.')) return;
+    const person = users.find((u) => u.id === id);
+    const ok = await confirmAction({
+      title: 'Remove this account?',
+      message: `${person?.full_name || person?.email || 'This person'} will lose access immediately. This can't be undone.`,
+      confirmLabel: 'Remove account',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     const res = await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
     const data = await res.json();
 
     if (!res.ok) {
-      toast.error(data.error || 'Could not delete the account.');
+      notify.fromResponse(data, "Couldn't delete the account");
       return;
     }
 
     setUsers((prev) => prev.filter((u) => u.id !== id));
-    toast.success('Account removed.');
+    notify.success('Account removed');
   }
 
   return (

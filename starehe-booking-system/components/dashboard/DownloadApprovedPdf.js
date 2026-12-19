@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuDownload, LuLoaderCircle } from 'react-icons/lu';
 
 export default function DownloadApprovedPdf({ bookingId, className, variant = 'dark' }) {
@@ -31,7 +31,7 @@ export default function DownloadApprovedPdf({ bookingId, className, variant = 'd
       );
     } catch (error) {
       console.error('PDF download error:', error);
-      toast.error(error.message);
+      notify.error("Couldn't open the PDF", error.message);
     } finally {
       setLoading(false);
     }

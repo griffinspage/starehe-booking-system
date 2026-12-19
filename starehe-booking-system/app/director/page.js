@@ -4,7 +4,7 @@ import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuArrowRight, LuChevronLeft, LuChevronRight, LuCalendarRange, LuOctagonPause } from 'react-icons/lu';
 import StatCard from '@/components/ui/StatCard';
 import BrandLoader from '@/components/brand/BrandLoader';
@@ -80,7 +80,7 @@ export default function DirectorOverview() {
         setTermId((current) => (data.terms.some((t) => t.id === current) ? current : pickDefaultTerm(data.terms)?.id || null));
       } catch (err) {
         console.error(err);
-        toast.error('Could not load the overview.');
+        notify.error("Couldn't load the overview", 'Please refresh the page to try again.');
       } finally {
         setLoading(false);
       }
@@ -119,7 +119,7 @@ export default function DirectorOverview() {
       setStats(data);
     } catch (err) {
       console.error(err);
-      toast.error(err.message || 'Could not load the report.');
+      notify.error("Couldn't load the report", err.message || 'Please try again.');
     } finally {
       setStatsLoading(false);
     }

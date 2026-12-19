@@ -11,6 +11,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { activeBookingSuspensions } from '@/lib/suspensions';
+import { ROLE_LABELS } from '@/utils/approvalStages';
 
 export async function POST(request) {
   try {
@@ -394,7 +395,7 @@ export async function POST(request) {
       } = await admin
         .from('bookings')
         .select(
-          'club_patron_id'
+          'club_patron_id, function_name'
         )
         .eq('id', bookingId)
         .single();
@@ -409,14 +410,10 @@ export async function POST(request) {
               bookingId,
             type:
               'booking_rejected',
+            title: 'Request not approved',
             message:
-              `Your booking was rejected at the ` +
-              `${approval.approver_role.toUpperCase()} stage.` +
-              `${
-                comment
-                  ? ` Reason: ${comment}`
-                  : ''
-              }`,
+              `${ROLE_LABELS[approval.approver_role] || 'An approver'} did not approve "${booking.function_name || 'your function'}".` +
+              (comment ? ` Reason: ${comment}` : ''),
           });
       }
 
@@ -477,7 +474,7 @@ export async function POST(request) {
       const origin = request.nextUrl.origin;
       const functionLabel = `"${booking.function_name || 'Your function'}"`;
 
-      const notifyPatron = async (type, message) => {
+      const notifyPatron = async (type, title, message) => {
         if (!booking?.club_patron_id) return;
         const { error: notifyError } = await admin
           .from('notifications')
@@ -485,6 +482,7 @@ export async function POST(request) {
             user_id: booking.club_patron_id,
             booking_id: bookingId,
             type,
+            title,
             message,
           });
         if (notifyError) {
@@ -528,14 +526,14 @@ export async function POST(request) {
       if (processingSucceeded) {
         await notifyPatron(
           'booking_approved',
-          `${functionLabel} has been fully approved. Your signed PDF ` +
-            `has been generated and the approval email was sent successfully.`
+          'Fully approved',
+          `${functionLabel} has all five signatures. The signed PDF has been emailed to you and is ready to download.`
         );
       } else {
         await notifyPatron(
           'approval_processing_failed',
-          `${functionLabel} was approved, but the final PDF/email ` +
-            `processing failed. Please contact the Student Welfare Office.`
+          'Approved — PDF delayed',
+          `${functionLabel} is fully approved, but the signed PDF couldn't be created or emailed. The Student Welfare Office can resend it.`
         );
       }
 
@@ -577,11 +575,10 @@ export async function POST(request) {
             bookingId,
           type:
             'pending_approval',
+          title: `Signed by ${ROLE_LABELS[approval.approver_role] || 'an approver'}`,
           message:
-            `"${booking.function_name || 'Your function'}" ` +
-            `was approved by ` +
-            `${approval.approver_role.toUpperCase()} ` +
-            `and is now with the next approver.`,
+            `"${booking.function_name || 'Your function'}" (${approval.sequence_order} of 5 signatures) ` +
+            `has moved to the next approver.`,
         });
     }
 
@@ -632,10 +629,10 @@ export async function POST(request) {
                 bookingId,
               type:
                 'pending_approval',
+              title: 'New request in your queue',
               message:
-                `A club function is now awaiting ` +
-                `your approval after being approved by ` +
-                `${approval.approver_role.toUpperCase()}.`,
+                `"${booking.function_name || 'A club function'}" is ready for your signature ` +
+                `(signed by ${ROLE_LABELS[approval.approver_role] || 'the previous approver'}).`,
             })
           );
 

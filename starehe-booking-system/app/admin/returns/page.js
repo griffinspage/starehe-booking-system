@@ -2,7 +2,7 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuUndo2, LuCircleCheck, LuWrench } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -30,13 +30,13 @@ export default function ApproveReturnsPage() {
     try {
       const { res, data } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(data.error || 'Could not load returns.');
+        notify.fromResponse(data, "Couldn't load returns");
         return;
       }
       setResources(data.resources || []);
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setLoading(false);
     }
@@ -52,14 +52,14 @@ export default function ApproveReturnsPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Could not clear this resource.');
+        notify.fromResponse(data, "Couldn't clear this resource");
         return;
       }
       setResources((prev) => prev.filter((r) => r.id !== id));
-      toast.success('Resource cleared and back in the available pool.');
+      notify.success('Back in service', 'The resource is available for booking again.');
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setClearing(null);
     }

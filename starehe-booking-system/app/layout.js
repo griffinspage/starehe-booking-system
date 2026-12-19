@@ -1,17 +1,30 @@
 import './globals.css';
-import { Inter, Plus_Jakarta_Sans, IBM_Plex_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import ToastProvider from '@/components/ui/ToastProvider';
 
-// Self-hosted by Next.js at build time: no request to Google when a page
-// loads, no render-blocking stylesheet, and text shows immediately (swap).
-const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
+// Fonts are stored in the project (app/fonts, Latin subset) and served by
+// our own site: no request to Google when a page loads, no render-blocking
+// stylesheet, and builds never depend on Google being reachable.
+const inter = localFont({
+  src: './fonts/inter.woff2',
+  weight: '400 700',
+  display: 'swap',
+  variable: '--font-inter',
+});
+const jakarta = localFont({
+  src: './fonts/jakarta.woff2',
+  weight: '500 800',
   display: 'swap',
   variable: '--font-jakarta',
 });
-const plexMono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], display: 'swap', variable: '--font-plex-mono' });
+const plexMono = localFont({
+  src: [
+    { path: './fonts/plexmono-400.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/plexmono-500.woff2', weight: '500', style: 'normal' },
+  ],
+  display: 'swap',
+  variable: '--font-plex-mono',
+});
 
 export const metadata = {
   title: 'Starehe Booking Management System',

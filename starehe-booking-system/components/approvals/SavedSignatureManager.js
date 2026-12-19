@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import {
   LuSignature,
   LuUpload,
@@ -56,7 +56,7 @@ export default function SavedSignatureManager() {
       setEditing(!data.hasSignature);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load your saved signature.');
+      notify.error("Couldn't load your saved signature", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -75,7 +75,7 @@ export default function SavedSignatureManager() {
       setPrepared(await prepareSignatureImage(file, { removeBackground: bg }));
     } catch (err) {
       setPrepared(null);
-      toast.error(err.message || 'Could not process that image.');
+      notify.error("Couldn't use that image", err.message || 'Try a clearer photo of your signature.');
     } finally {
       setProcessing(false);
     }
@@ -89,7 +89,7 @@ export default function SavedSignatureManager() {
 
   async function applyDrawing() {
     if (padRef.current?.isEmpty() ?? true) {
-      toast.error('Draw your signature first.');
+      notify.warning('Nothing to save yet', 'Draw your signature in the box first.');
       return;
     }
     const blob = await padRef.current.getBlob();
@@ -113,16 +113,16 @@ export default function SavedSignatureManager() {
       const res = await fetch('/api/approvals/signature', { method: 'POST', body: formData });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Could not save your signature.');
+        notify.fromResponse(data, "Couldn't save your signature");
         return;
       }
       setCurrent(data);
       setEditing(false);
       resetDraft();
-      toast.success('Signature saved. You can now approve with one click.');
+      notify.success('Signature saved', 'You can now approve requests in one click.');
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
     } finally {
       setSaving(false);
     }
@@ -134,16 +134,16 @@ export default function SavedSignatureManager() {
       const res = await fetch('/api/approvals/signature', { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Could not remove your signature.');
+        notify.fromResponse(data, "Couldn't remove your signature");
         return;
       }
       setCurrent(data);
       setEditing(true);
       setConfirmRemove(false);
-      toast.success('Saved signature removed.');
+      notify.success('Signature removed', 'You will sign by hand until you save a new one.');
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
     } finally {
       setSaving(false);
     }

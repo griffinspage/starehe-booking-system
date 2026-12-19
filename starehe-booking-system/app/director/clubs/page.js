@@ -3,7 +3,7 @@
 import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuSearch, LuBan, LuPlay, LuMail, LuPhone } from 'react-icons/lu';
 import Button from '@/components/ui/Button';
 import BrandLoader from '@/components/brand/BrandLoader';
@@ -115,7 +115,7 @@ export default function DirectorClubsPage() {
       setClubs(data.clubs || []);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load clubs.');
+      notify.error("Couldn't load clubs", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -134,20 +134,20 @@ export default function DirectorClubsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data.error || 'Could not update the club.');
+        notify.fromResponse(data, "Couldn't update the club");
         return false;
       }
-      toast.success(
-        action === 'suspend'
-          ? `${club.clubName} suspended. The patron will see your note on their dashboard.`
-          : `${club.clubName} reinstated. The patron can book again.`
-      );
+      if (action === 'suspend') {
+        notify.success(`${club.clubName} suspended`, 'The patron will see your note on their dashboard and cannot book until reinstated.');
+      } else {
+        notify.success(`${club.clubName} reinstated`, 'The patron has been notified and can book resources again.');
+      }
       clearClientCache('/api/director');
       await load();
       return true;
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
       return false;
     }
   }

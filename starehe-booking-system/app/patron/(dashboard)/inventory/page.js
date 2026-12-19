@@ -3,7 +3,7 @@
 import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuBoxes, LuProjector, LuBus, LuMonitor, LuCircleCheck } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -40,14 +40,14 @@ function ReturnForm({ booking, onReturned }) {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Could not record the return.');
+        notify.fromResponse(data, "Couldn't record the return");
         return;
       }
-      toast.success('Marked as returned.');
+      notify.success('Return recorded', 'Thank you — the resource is back with the school.');
       onReturned(booking.id);
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +113,7 @@ export default function InventoryPage() {
       setHeldBookings(mineData.heldBookings || []);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load inventory.');
+      notify.error("Couldn't load inventory", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
     }

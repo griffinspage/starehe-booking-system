@@ -2,7 +2,7 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuShieldCheck } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import BrandLoader from '@/components/brand/BrandLoader';
@@ -28,13 +28,13 @@ export default function ManageClubsPage() {
     try {
       const { res, data } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(data.error || 'Could not load clubs.');
+        notify.fromResponse(data, "Couldn't load clubs");
         return;
       }
       setClubs(data.clubs || []);
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setLoading(false);
     }

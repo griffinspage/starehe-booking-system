@@ -2,7 +2,7 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import {
   PieChart,
   Pie,
@@ -54,13 +54,13 @@ export default function ReportsPage() {
     try {
       const { res, data: json } = await fetchCached(url);
       if (!res.ok) {
-        toast.error(json.error || 'Could not load reports.');
+        notify.fromResponse(json, "Couldn't load reports");
         return;
       }
       setData(json);
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setLoading(false);
     }

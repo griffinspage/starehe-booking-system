@@ -3,7 +3,7 @@
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuHistory, LuSearch, LuCircleCheck, LuCircleX, LuDownload, LuChevronRight } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Select from '@/components/ui/Select';
@@ -75,7 +75,7 @@ export default function ApprovalHistoryPage() {
         setTruncated(!!data.truncated);
       } catch (err) {
         console.error(err);
-        toast.error('Could not load your approval history.');
+        notify.error("Couldn't load your approval history", 'Please refresh the page to try again.');
       } finally {
         setLoading(false);
       }

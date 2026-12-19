@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import AuthShell from '@/components/auth/AuthShell';
@@ -16,7 +16,7 @@ export default function ForgotPasswordPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     if (!email.trim()) {
-      toast.error('Enter your email address.');
+      notify.warning('Email address needed', 'Enter the email you sign in with.');
       return;
     }
 
@@ -29,14 +29,14 @@ export default function ForgotPasswordPage() {
       });
 
       if (error) {
-        toast.error(error.message);
+        notify.error("Couldn't send the reset link", error.message);
         return;
       }
 
       setSent(true);
     } catch (err) {
       console.error(err);
-      toast.error('Something went wrong — please try again.');
+      notify.network();
     } finally {
       setSubmitting(false);
     }

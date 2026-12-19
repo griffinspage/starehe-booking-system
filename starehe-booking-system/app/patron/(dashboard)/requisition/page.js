@@ -3,7 +3,7 @@
 import { clearClientCache } from '@/lib/clientCache';
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import Link from 'next/link';
 import { LuClipboardList, LuPenLine, LuUsers, LuClock, LuTriangleAlert, LuLink } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
@@ -79,7 +79,7 @@ function RequisitionContent() {
         }
       } catch (err) {
         console.error(err);
-        toast.error('Could not load the requisition form.');
+        notify.error("Couldn't load the requisition form", 'Please refresh the page to try again.');
       } finally {
         setLoading(false);
       }
@@ -101,13 +101,13 @@ function RequisitionContent() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Could not save the requisition.');
+        notify.fromResponse(data, "Couldn't save the requisition");
         return false;
       }
       return true;
     } catch (err) {
       console.error(err);
-      toast.error('Network error while saving.');
+      notify.network();
       return false;
     } finally {
       setSaving(false);
@@ -116,25 +116,25 @@ function RequisitionContent() {
 
   async function handleSaveDraft() {
     const ok = await save(false);
-    if (ok) toast.success('Draft saved.');
+    if (ok) notify.success('Draft saved', 'You can come back and finish it any time.');
   }
 
   async function handleContinue() {
     if (autofill.studentCount === 0 || !autofill.departureTime) {
-      toast.error('Complete the master list first — it needs students and a departure time.');
+      notify.warning('Finish the master list first', 'It needs at least one student and a departure time.');
       return;
     }
     if (!form.requirementsDescription.trim()) {
-      toast.error('Describe your requirements before continuing.');
+      notify.warning('Requirements needed', 'Briefly describe what the function needs before continuing.');
       return;
     }
     if (!form.returnTime) {
-      toast.error('Choose a return time (with AM or PM) before continuing.');
+      notify.warning('Return time needed', 'Choose the return time, including AM or PM.');
       return;
     }
     const ok = await save(true);
     if (ok) {
-      toast.success('Requisition submitted for approval.');
+      notify.success('Sent for approval', 'Senior Master 1 has been notified. You can follow progress on your dashboard.');
       clearClientCache('/api/bookings/mine');
       router.refresh(); // dashboard must not come from the 30 s page cache
       router.push('/patron/my-bookings');

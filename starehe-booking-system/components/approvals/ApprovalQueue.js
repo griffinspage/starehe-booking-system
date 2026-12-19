@@ -4,7 +4,7 @@ import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import {
   LuCheck,
   LuX,
@@ -71,7 +71,7 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
 
   async function decide(decision) {
     if (decision === 'rejected' && !comment.trim()) {
-      toast.error('Add a reason so the patron knows why it was rejected.');
+      notify.warning('Reason needed', 'Add a short reason so the patron knows why the request was rejected.');
       return;
     }
 
@@ -79,7 +79,7 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
     if (decision === 'approved') {
       signature = await chooserRef.current?.getSignature();
       if (!signature) {
-        toast.error('Please sign before approving.');
+        notify.warning('Signature needed', 'Choose your saved signature or sign in the box before approving.');
         return;
       }
     }
@@ -99,27 +99,34 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        toast.error(data.error || 'Could not record the decision.', { duration: res.status === 409 ? 7000 : 4000 });
+        if (res.status === 409) {
+          notify.warning('This request has changed', data.error || 'It was updated by someone else. Your queue has been refreshed.');
+        } else {
+          notify.fromResponse(data, "Couldn't record your decision");
+        }
         // 409 = the booking changed underneath us (e.g. suspended by the Director)
         if (res.status === 409) onStale?.();
         return;
       }
 
       if (data.pdfStatus === 'failed') {
-        toast.error(data.message || 'Approved, but the PDF/email could not be completed.', { duration: 7000 });
-      } else if (decision === 'approved') {
-        toast.success(
-          role === 'welfare_head'
-            ? 'Final approval recorded — the signed PDF was emailed to the patron.'
-            : 'Approved and signed. It has moved to the next approver.'
+        notify.warning(
+          'Approved — but the PDF needs attention',
+          data.message || "Your approval is saved, but the signed PDF couldn't be created or emailed. The patron has been told."
         );
+      } else if (decision === 'approved') {
+        if (role === 'welfare_head') {
+          notify.success('Final approval recorded', 'The signed PDF has been emailed to the patron.');
+        } else {
+          notify.success('Approved and signed', 'The request has moved to the next approver.');
+        }
       } else {
-        toast.success('Rejected. The patron has been notified.');
+        notify.success('Request rejected', 'The patron has been notified with your reason.');
       }
       onDecided(item.approvalId);
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
     } finally {
       setSubmitting(null);
     }
@@ -287,7 +294,7 @@ export default function ApprovalQueue({ stage }) {
       setSuspended(data.suspended || []);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load your approval queue.');
+      notify.error("Couldn't load your approval queue", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -345,7 +352,7 @@ export default function ApprovalQueue({ stage }) {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json.error || 'Could not update the flag.');
+        notify.fromResponse(json, "Couldn't update the flag");
         return;
       }
       setDetails((d) => {
@@ -359,10 +366,10 @@ export default function ApprovalQueue({ stage }) {
           },
         };
       });
-      toast.success(flagType ? 'Student flagged.' : 'Flag cleared.');
+      flagType ? notify.success('Student flagged', 'Other approvers will see the flag.') : notify.success('Flag cleared');
     } catch (err) {
       console.error(err);
-      toast.error('Network error.');
+      notify.network();
     } finally {
       setFlaggingId(null);
     }

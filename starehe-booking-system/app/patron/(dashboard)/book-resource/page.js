@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuTriangleAlert, LuProjector, LuBus, LuMonitor } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
@@ -68,7 +68,7 @@ export default function BookResourcePage() {
   async function onSubmit(values) {
     const { valid, message } = validateThreeDayRule(values.functionDate);
     if (!valid) {
-      toast.error(message);
+      notify.warning('Too soon to book', message);
       return;
     }
 
@@ -82,7 +82,7 @@ export default function BookResourcePage() {
       const data = await res.json();
 
       if (!res.ok) {
-        toast.error(data.error || 'Could not create the booking.');
+        notify.fromResponse(data, "Couldn't create the booking");
         if (data.clubSuspended) {
           const status = await fetch('/api/patron/club-status', { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
           setClubStatus({ loading: false, suspension: status?.suspension || null });
@@ -90,12 +90,12 @@ export default function BookResourcePage() {
         return;
       }
 
-      toast.success('Function booked! Continue to the Master List.');
+      notify.success('Function booked', 'Next, add the students attending on the master list.');
       router.refresh(); // dashboard counts must not come from the 30 s page cache
       router.replace(`/patron/master-list?bookingId=${data.booking.id}`);
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
     } finally {
       setSubmitting(false);
     }

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuArrowLeft, LuProjector, LuMonitor, LuCircleCheck } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
@@ -44,16 +44,16 @@ export default function TeacherBookingPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        toast.error(data.error || 'Could not complete the booking.');
+        notify.fromResponse(data, "Couldn't complete the booking");
         return;
       }
 
-      toast.success('Booking confirmed!');
+      notify.success('Booking confirmed', 'Keep your booking number for the return.');
       setResult(data.booking);
       reset();
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
     } finally {
       setSubmitting(false);
     }

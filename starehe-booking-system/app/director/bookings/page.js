@@ -4,7 +4,7 @@ import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
-import toast from 'react-hot-toast';
+import notify from '@/lib/notify';
 import { LuChevronDown, LuSearch, LuRefreshCw, LuOctagonPause, LuPlay, LuBan } from 'react-icons/lu';
 import Button from '@/components/ui/Button';
 import StatusBadge from '@/components/ui/StatusBadge';
@@ -134,7 +134,7 @@ function DirectorBookings() {
       setBookings(data.bookings || []);
     } catch (err) {
       console.error(err);
-      toast.error('Could not load bookings.');
+      notify.error("Couldn't load bookings", 'Please refresh the page to try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -183,21 +183,21 @@ function DirectorBookings() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data.error || 'Could not update the booking.');
+        notify.fromResponse(data, "Couldn't update the booking");
         return false;
       }
-      toast.success(
-        action === 'suspend'
-          ? 'Booking suspended. All approvers and the patron have been notified.'
-          : 'Suspension lifted. The booking continues where it stopped.'
-      );
+      if (action === 'suspend') {
+        notify.success('Booking suspended', 'Every approver and the patron have been notified. No one can sign it until you lift the suspension.');
+      } else {
+        notify.success('Suspension lifted', 'The booking continues from where it stopped, and everyone has been notified.');
+      }
       clearClientCache('/api/director');
       await load({ quiet: true });
       loadDetails(booking.bookingId);
       return true;
     } catch (err) {
       console.error(err);
-      toast.error('Network error — please try again.');
+      notify.network();
       return false;
     }
   }

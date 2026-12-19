@@ -184,7 +184,8 @@ export async function POST(request) {
           user_id: booking.club_patron_id,
           booking_id: bookingId,
           type: 'email_sent',
-          message: `Approval email with your PDF was sent to ${patron.email}.`,
+          title: 'Approval email sent',
+          message: `The signed PDF was emailed to ${patron.email}.`,
         });
 
       if (notificationError) {

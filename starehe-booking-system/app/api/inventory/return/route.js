@@ -91,7 +91,8 @@ export async function POST(request) {
       user_id: user.id,
       booking_id: bookingId,
       type: 'resource_returned',
-      message: `${booking.resources?.identifier || 'Resource'} was marked as returned${needsMaintenance ? ' and flagged for maintenance' : ''}.`,
+      title: needsMaintenance ? 'Return recorded — sent for repair' : 'Return recorded',
+      message: `${booking.resources?.identifier || 'The resource'} has been returned${needsMaintenance ? ' and sent for maintenance' : ''}. Thank you.`,
     });
 
     return NextResponse.json({ status: 'ok' });
