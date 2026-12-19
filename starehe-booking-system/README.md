@@ -11,6 +11,7 @@ approval workflow for the Student Welfare Office.
 | Teacher | No account | Quick-book a projector or computer lab (`/teacher-booking`) |
 | `club_patron` | Self sign-up | Book club functions, fill Master List + Requisition, track status, download the approved PDF |
 | `sm1`–`sm4`, `welfare_head` | Created by admin | Review, flag students, sign and approve/reject in strict order |
+| `director` | Created by admin | Oversees every booking (not part of the chain), suspends/lifts bookings, suspends/reinstates clubs, booking reports by week/month/term/year |
 | `admin` | Created by admin | Users & roles, clubs, resources, returns/maintenance, inventory logs, reports |
 
 ## Workflows
@@ -41,6 +42,15 @@ resource of that type, creates an auto-approved booking, marks the resource
    This happens before the approval request returns (a few seconds); a
    failure doesn't undo the approval. The patron is notified of success or
    failure and can download or share (WhatsApp, 7-day link) the PDF.
+
+**Director** (`/director`) — sees every club function and where it is in the
+chain. *Suspending a booking* pauses it at once: it leaves every approver's
+queue for a "Suspended by Director" list, nobody can sign or reject it
+(API + database trigger), and all approvers and the patron are notified.
+Lifting resumes it where it stopped. *Suspending a club* shows the Director's
+note on the patron's dashboard; the patron can still sign in but cannot create
+bookings or submit requisitions (API + database triggers). Term dates are saved
+once in `academic_terms` and reused by the reports.
 
 **Returns** — the patron records the return and its condition. `damaged` puts
 the resource into `maintenance` until an admin clears it.
@@ -87,5 +97,6 @@ the resource into `maintenance` until an admin clears it.
   and templates
 - `components/approvals/` — approver portal UI · `lib/approvals.js` — queue logic
 - `utils/time.js` — 12-hour time helpers · `utils/masterListColumns.js` — column model
+- `lib/suspensions.js`, `lib/director.js`, `lib/directorBookings.js` — Director portal · `utils/periods.js` — report periods
 - `database/schema.sql` — full schema · `database/migrations/` — changes to
   apply to an existing database

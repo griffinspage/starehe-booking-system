@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { ownClubSuspension, CLUB_SUSPENDED_MESSAGE } from '@/lib/suspensions';
 import {
   bookResourceSchema,
   validateThreeDayRule,
@@ -28,6 +29,11 @@ export async function POST(request) {
         },
         { status: 401 }
       );
+    }
+
+    // A club suspended by the Director cannot book (also enforced by a DB trigger)
+    if (await ownClubSuspension(supabase, user.id)) {
+      return NextResponse.json({ error: CLUB_SUSPENDED_MESSAGE, clubSuspended: true }, { status: 403 });
     }
 
     const body = await request.json();

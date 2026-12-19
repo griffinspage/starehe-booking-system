@@ -15,6 +15,8 @@ import { createClient } from '@/lib/supabase/server';
 import StatCard from '@/components/ui/StatCard';
 import StatusBadge from '@/components/ui/StatusBadge';
 import DownloadApprovedPdf from '@/components/dashboard/DownloadApprovedPdf';
+import ClubSuspendedNotice from '@/components/dashboard/ClubSuspendedNotice';
+import { ownClubSuspension } from '@/lib/suspensions';
 import { APPROVAL_CHAIN, ROLE_LABELS } from '@/utils/approvalStages';
 import { formatDate } from '@/utils/time';
 
@@ -112,16 +114,21 @@ export default async function DashboardPage() {
   let approvals = [];
   let masterLists = [];
   let requisitions = [];
+  let bookingSuspensions = [];
   if (ids.length > 0) {
-    const [a, m, r] = await Promise.all([
+    const [a, m, r, s] = await Promise.all([
       supabase.from('approvals').select('booking_id, approver_role, decision, decided_at').in('booking_id', ids),
       supabase.from('master_lists').select('booking_id, status').in('booking_id', ids),
       supabase.from('requisitions').select('booking_id, status, submitted_at').in('booking_id', ids),
+      supabase.from('booking_suspensions').select('booking_id, reason').in('booking_id', ids).is('lifted_at', null),
     ]);
     approvals = a.data || [];
     masterLists = m.data || [];
     requisitions = r.data || [];
+    bookingSuspensions = s.data || [];
   }
+  const clubSuspension = await ownClubSuspension(supabase, user.id);
+  const suspendedReason = new Map(bookingSuspensions.map((s) => [s.booking_id, s.reason]));
 
   const today = todayInNairobi();
   const byBooking = (rows) => Object.fromEntries(rows.map((row) => [row.booking_id, row]));
@@ -142,7 +149,7 @@ export default async function DashboardPage() {
       const chain = chainFor(b.id);
       const signed = chain.filter((c) => c.decision === 'approved').length;
       const current = chain.find((c) => c.decision !== 'approved');
-      return { ...b, chain, signed, current };
+      return { ...b, chain, signed, current, suspendedReason: suspendedReason.get(b.id) || null };
     });
 
   // Drafts: booked, but the master list / requisition hasn't been sent yet.
@@ -193,14 +200,18 @@ export default async function DashboardPage() {
           <Link href="/patron/my-bookings" className="btn-secondary">
             My bookings
           </Link>
-          <Link href="/patron/book-resource" className="btn-primary">
-            <LuPlus className="h-4 w-4" /> Book a function
-          </Link>
+          {!clubSuspension && (
+            <Link href="/patron/book-resource" className="btn-primary">
+              <LuPlus className="h-4 w-4" /> Book a function
+            </Link>
+          )}
         </div>
       </div>
 
+      <ClubSuspendedNotice suspension={clubSuspension} />
+
       {/* Needs attention */}
-      {drafts.length > 0 && (
+      {drafts.length > 0 && !clubSuspension && (
         <section className="rounded-card border border-ember-200 bg-white">
           <div className="flex items-center gap-2 border-b border-border-subtle px-5 py-3">
             <LuCircleAlert className="h-4 w-4 text-ember" />
@@ -261,7 +272,9 @@ export default async function DashboardPage() {
                   </div>
                   <div className="mt-2 flex items-center justify-between text-xs">
                     <span className="text-ink-muted">
-                      {b.current ? (
+                      {b.suspendedReason ? (
+                        <span className="font-semibold text-ember">Suspended by Director — {b.suspendedReason}</span>
+                      ) : b.current ? (
                         <>
                           With <span className="font-semibold text-night">{ROLE_LABELS[b.current.role]}</span>
                         </>
@@ -315,7 +328,11 @@ export default async function DashboardPage() {
                     <p className="truncate font-mono text-[11px] text-ink-faint">{b.booking_number}</p>
                   </div>
                   <p className="hidden shrink-0 text-xs text-ink-muted sm:block">{formatDate(b.booking_date)}</p>
-                  <StatusBadge status={b.status} />
+                  {suspendedReason.has(b.id) ? (
+                    <span className="badge-rejected">Suspended by Director</span>
+                  ) : (
+                    <StatusBadge status={b.status} />
+                  )}
                 </li>
               ))}
             </ul>

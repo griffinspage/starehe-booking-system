@@ -10,6 +10,8 @@ import {
   LuCircleX,
   LuClock,
   LuPhone,
+  LuOctagonPause,
+  LuBan,
 } from 'react-icons/lu';
 import { formatDate, formatDateTime, formatTime12h, relativeDays, daysUntil } from '@/utils/time';
 import { cellValue, isAttendanceKey, normalizeColumns } from '@/utils/masterListColumns';
@@ -25,6 +27,23 @@ const REQUISITION_LABELS = [
   ['needs_microphone', 'Microphone'],
   ['needs_other', 'Other'],
 ];
+
+/** Red banner shown on every view of a booking the Director has suspended. */
+export function SuspensionBanner({ suspension }) {
+  if (!suspension) return null;
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-ember-200 bg-ember-50 px-4 py-3.5" role="alert">
+      <LuOctagonPause className="mt-0.5 h-5 w-5 shrink-0 text-ember" />
+      <div className="min-w-0 text-sm">
+        <p className="font-semibold text-ember-800">Suspended by Director</p>
+        <p className="mt-0.5 text-ember-900/80">&ldquo;{suspension.reason}&rdquo;</p>
+        <p className="mt-1 text-xs text-ember-800/70">
+          {suspension.suspendedBy} · {formatDateTime(suspension.suspendedAt)} · No approvals can be recorded until the suspension is lifted.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 const STRIKE = { textDecoration: 'line-through', textDecorationColor: '#b3261e', textDecorationThickness: '2px' };
 
@@ -57,7 +76,7 @@ function Field({ label, children, wide }) {
  * onFlag(studentId, flagType|null): pass to allow flagging; omit for read-only.
  */
 export default function BookingDetails({ data, onFlag, flaggingId }) {
-  const { booking, masterList, students = [], requisition, approvals = [], patron } = data;
+  const { booking, masterList, students = [], requisition, approvals = [], patron, suspension, clubSuspension } = data;
   const columns = normalizeColumns(masterList?.column_config);
   const functionDate = masterList?.function_date || booking.booking_date;
   const days = daysUntil(functionDate);
@@ -66,6 +85,17 @@ export default function BookingDetails({ data, onFlag, flaggingId }) {
 
   return (
     <div className="space-y-4">
+      <SuspensionBanner suspension={suspension} />
+      {clubSuspension && (
+        <div className="flex items-start gap-3 rounded-xl border border-gold-200 bg-gold-50 px-4 py-3 text-sm">
+          <LuBan className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
+          <p className="text-gold-900">
+            <span className="font-semibold">This club is currently suspended by the Director.</span> It cannot make new
+            bookings. &ldquo;{clubSuspension.note}&rdquo;
+          </p>
+        </div>
+      )}
+
       {/* Summary */}
       <Section icon={LuInfo} title="Function summary">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">

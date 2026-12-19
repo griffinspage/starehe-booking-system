@@ -141,9 +141,14 @@ export default function MyBookingsPage() {
                   <p className="mt-1 text-xs text-ink-muted">
                     {b.booking_date} · {b.venue || '—'}
                   </p>
+                  {b.suspension && (
+                    <p className="mt-2 max-w-xl text-xs text-ember-800">
+                      <span className="font-semibold">Suspended by Director:</span> {b.suspension.reason}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col items-end gap-2">
-                  <StatusBadge status={b.status} />
+                  {b.suspension ? <span className="badge-rejected">Suspended by Director</span> : <StatusBadge status={b.status} />}
                   {['approved', 'completed'].includes(b.status) && b.pdf_path && (
                     <div className="flex items-center gap-2">
                       <button

@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
-import { getRoleQueue } from '@/lib/approvals';
+import { getRoleQueue, getSuspendedBookings } from '@/lib/approvals';
 import { APPROVAL_CHAIN } from '@/utils/approvalStages';
 
 export async function GET() {
@@ -18,8 +18,9 @@ export async function GET() {
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {
-    const { actionable, upstream } = await getRoleQueue(createAdminClient(), auth.role);
-    return NextResponse.json({ role: auth.role, items: actionable, upstreamCount: upstream.length });
+    const admin = createAdminClient();
+    const [{ actionable, upstream }, suspended] = await Promise.all([getRoleQueue(admin, auth.role), getSuspendedBookings(admin)]);
+    return NextResponse.json({ role: auth.role, items: actionable, upstreamCount: upstream.length, suspended });
   } catch (error) {
     console.error('Approval queue error:', error);
     return NextResponse.json({ error: 'Could not load the approval queue.' }, { status: 500 });

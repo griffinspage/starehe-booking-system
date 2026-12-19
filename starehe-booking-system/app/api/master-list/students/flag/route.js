@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { activeBookingSuspensions } from '@/lib/suspensions';
 
 const APPROVER_ROLES = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'admin'];
 
@@ -57,7 +58,7 @@ export async function PATCH(request) {
   // (an approved PDF must keep matching the stored list).
   const { data: owner } = await adminSupabase
     .from('master_list_students')
-    .select('id, master_lists(bookings(status))')
+    .select('id, master_lists(booking_id, bookings(status))')
     .eq('id', studentId)
     .maybeSingle();
 
@@ -67,6 +68,14 @@ export async function PATCH(request) {
   if (bookingStatus !== 'pending') {
     return NextResponse.json(
       { error: `This booking is already ${bookingStatus || 'closed'}; flags can no longer be changed.` },
+      { status: 409 }
+    );
+  }
+
+  const bookingId = owner.master_lists?.booking_id;
+  if (bookingId && (await activeBookingSuspensions(adminSupabase, [bookingId])).has(bookingId)) {
+    return NextResponse.json(
+      { error: 'This booking has been suspended by the Director; flags can no longer be changed.' },
       { status: 409 }
     );
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
   LuBellRing,
@@ -11,6 +12,10 @@ import {
   LuMail,
   LuCheckCheck,
   LuTriangleAlert,
+  LuOctagonPause,
+  LuPlay,
+  LuBan,
+  LuArrowRight,
 } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -24,6 +29,10 @@ const TYPE_META = {
   resource_returned: { icon: LuCircleCheck, tone: 'text-status-approved bg-brand-50' },
   email_sent: { icon: LuMail, tone: 'text-navy-600 bg-navy-50' },
   approval_processing_failed: { icon: LuTriangleAlert, tone: 'text-amber-700 bg-amber-50' },
+  booking_suspended: { icon: LuOctagonPause, tone: 'text-ember bg-ember-50' },
+  booking_reinstated: { icon: LuPlay, tone: 'text-brand bg-brand-50' },
+  club_suspended: { icon: LuBan, tone: 'text-ember bg-ember-50' },
+  club_reinstated: { icon: LuPlay, tone: 'text-brand bg-brand-50' },
 };
 
 function timeAgo(dateStr) {
@@ -45,8 +54,10 @@ function timeAgo(dateStr) {
 /**
  * The logged-in user's notifications (patrons and approvers share this).
  * Dispatches "notifications:changed" so sidebars can refresh unread badges.
+ * bookingLinkBase — e.g. "/approvals/review/": adds a "View booking" link to
+ * notifications that belong to a booking.
  */
-export default function NotificationsList() {
+export default function NotificationsList({ bookingLinkBase } = {}) {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [markingAll, setMarkingAll] = useState(false);
@@ -130,10 +141,15 @@ export default function NotificationsList() {
             const meta = TYPE_META[n.type] || TYPE_META.upcoming_event;
             const Icon = meta.icon;
             return (
-              <button
+              <div
                 key={n.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => !n.is_read && markRead(n.id)}
-                className={`flex w-full items-start gap-3 rounded-card border p-4 text-left transition-colors ${
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !n.is_read) markRead(n.id);
+                }}
+                className={`flex w-full cursor-pointer items-start gap-3 rounded-card border p-4 text-left transition-colors ${
                   n.is_read ? 'border-border bg-white' : 'border-navy-200 bg-navy-50/40'
                 }`}
               >
@@ -142,10 +158,24 @@ export default function NotificationsList() {
                 </div>
                 <div className="flex-1">
                   <p className={`text-sm ${n.is_read ? 'text-ink-muted' : 'font-medium text-ink'}`}>{n.message}</p>
-                  <p className="mt-1 text-xs text-ink-faint">{timeAgo(n.created_at)}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <p className="text-xs text-ink-faint">{timeAgo(n.created_at)}</p>
+                    {bookingLinkBase && n.booking_id && (
+                      <Link
+                        href={`${bookingLinkBase}${n.booking_id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!n.is_read) markRead(n.id);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:text-brand-dark"
+                      >
+                        View booking <LuArrowRight className="h-3 w-3" />
+                      </Link>
+                    )}
+                  </div>
                 </div>
                 {!n.is_read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-navy-500" />}
-              </button>
+              </div>
             );
           })}
         </div>

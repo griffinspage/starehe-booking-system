@@ -19,6 +19,8 @@ import {
   LuExternalLink,
   LuPenLine,
   LuHourglass,
+  LuOctagonPause,
+  LuArrowRight,
 } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -58,7 +60,7 @@ function Meta({ icon: Icon, children, tone }) {
 }
 
 /** Collapsed summary + expandable review/decision panel for one request. */
-function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId, saved, signatureHref, onDecided }) {
+function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId, saved, signatureHref, onDecided, onStale }) {
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(null);
   const chooserRef = useRef(null);
@@ -96,7 +98,9 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        toast.error(data.error || 'Could not record the decision.');
+        toast.error(data.error || 'Could not record the decision.', { duration: res.status === 409 ? 7000 : 4000 });
+        // 409 = the booking changed underneath us (e.g. suspended by the Director)
+        if (res.status === 409) onStale?.();
         return;
       }
 
@@ -252,6 +256,7 @@ export default function ApprovalQueue({ stage }) {
   const role = STAGE_TO_ROLE[stage];
   const [items, setItems] = useState([]);
   const [upstreamCount, setUpstreamCount] = useState(0);
+  const [suspended, setSuspended] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
@@ -271,6 +276,7 @@ export default function ApprovalQueue({ stage }) {
       if (!res.ok) throw new Error(data.error);
       setItems(data.items || []);
       setUpstreamCount(data.upstreamCount || 0);
+      setSuspended(data.suspended || []);
     } catch (err) {
       console.error(err);
       toast.error('Could not load your approval queue.');
@@ -449,10 +455,56 @@ export default function ApprovalQueue({ stage }) {
               saved={saved}
               signatureHref={`/approvals/${stage}/signature`}
               onDecided={handleDecided}
+              onStale={() => {
+                setExpandedId(null);
+                loadQueue({ quiet: true });
+              }}
             />
           ))}
         </div>
       )}
+
+      {!loading && suspended.length > 0 && <SuspendedList items={suspended} />}
     </div>
+  );
+}
+
+/**
+ * Bookings the Director has suspended. Shown to every approver, whether or
+ * not the booking has reached their stage, and read-only until lifted.
+ */
+function SuspendedList({ items }) {
+  return (
+    <section>
+      <div className="mb-3 flex items-center gap-2">
+        <LuOctagonPause className="h-4 w-4 text-ember" />
+        <h2 className="font-display text-[15px] font-semibold text-night">Suspended by Director</h2>
+        <span className="rounded-full bg-ember-50 px-2 py-0.5 text-[11px] font-semibold text-ember-700">{items.length}</span>
+      </div>
+      <div className="space-y-2">
+        {items.map((s) => (
+          <Link
+            key={s.bookingId}
+            href={`/approvals/review/${s.bookingId}`}
+            className="group flex flex-col gap-3 rounded-card border border-ember-200 bg-white p-4 transition-colors hover:border-ember-300 sm:flex-row sm:items-center"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="truncate text-sm font-semibold text-night">{s.clubName}</p>
+                <span className="badge-rejected py-0.5 text-[11px]">Suspended by Director</span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-ink-muted">
+                {s.functionName} · {formatDate(s.functionDate)} · <span className="font-mono">{s.bookingNumber}</span>
+              </p>
+              <p className="mt-1.5 line-clamp-2 text-xs text-ember-800/80">&ldquo;{s.reason}&rdquo;</p>
+            </div>
+            <div className="flex items-center gap-4 sm:shrink-0">
+              <StageProgress chain={s.chain} compact />
+              <LuArrowRight className="h-4 w-4 text-ink-faint group-hover:text-ember" />
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }

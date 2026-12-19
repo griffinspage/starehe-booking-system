@@ -3,6 +3,7 @@
 //  - /patron/**      requires a logged-in Club Patron (club_patron role) — non-patron roles are redirected to their own dashboard
 //  - /approvals/**   requires the specific approver role matching the route segment (sm1→/approvals/sm1, etc.)
 //  - /admin/**       requires the admin role
+//  - /director/**    requires the director role
 // Also refreshes the Supabase auth cookie on every request so sessions don't silently expire.
 
 import { NextResponse } from 'next/server';
@@ -18,6 +19,7 @@ function getDashboard(role) {
     case 'sm3':          return '/approvals/sm3';
     case 'sm4':          return '/approvals/sm4';
     case 'welfare_head': return '/approvals/welfare';
+    case 'director':     return '/director';
     default:             return '/';
   }
 }
@@ -88,6 +90,11 @@ export async function middleware(request) {
 
   // ── Admin pages ───────────────────────────────────────────────────────────
   if (pathname.startsWith('/admin') && role !== 'admin') {
+    return NextResponse.redirect(new URL(getDashboard(role), request.url));
+  }
+
+  // ── Director pages ────────────────────────────────────────────────────────
+  if (pathname.startsWith('/director') && role !== 'director') {
     return NextResponse.redirect(new URL(getDashboard(role), request.url));
   }
 

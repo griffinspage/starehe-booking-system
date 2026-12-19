@@ -47,7 +47,21 @@ export async function GET(request) {
       throw error;
     }
 
-    return NextResponse.json({ bookings });
+    // Attach any active Director suspension (RLS: patrons read their own).
+    const ids = (bookings || []).map((b) => b.id);
+    let reasons = new Map();
+    if (ids.length > 0) {
+      const { data: rows } = await supabase
+        .from('booking_suspensions')
+        .select('booking_id, reason, suspended_at')
+        .in('booking_id', ids)
+        .is('lifted_at', null);
+      reasons = new Map((rows || []).map((r) => [r.booking_id, { reason: r.reason, suspendedAt: r.suspended_at }]));
+    }
+
+    return NextResponse.json({
+      bookings: (bookings || []).map((b) => ({ ...b, suspension: reasons.get(b.id) || null })),
+    });
   } catch (error) {
     console.error('Load bookings error:', error);
 

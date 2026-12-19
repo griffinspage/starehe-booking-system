@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
-import { getRoleQueue } from '@/lib/approvals';
+import { getRoleQueue, getSuspendedBookings } from '@/lib/approvals';
 import { APPROVAL_CHAIN, ROLE_ORDER } from '@/utils/approvalStages';
 
 async function unreadCount(userId) {
@@ -49,7 +49,7 @@ export async function GET(request) {
       return q;
     };
 
-    const [queue, approvedRes, rejectedRes, approvedMonthRes, rejectedMonthRes, recentRes, upcomingRes, unread] =
+    const [queue, approvedRes, rejectedRes, approvedMonthRes, rejectedMonthRes, recentRes, upcomingRes, unread, suspended] =
       await Promise.all([
         getRoleQueue(admin, role),
         countDecided('approved'),
@@ -74,6 +74,7 @@ export async function GET(request) {
           .gte('bookings.booking_date', today)
           .limit(50),
         unreadCount(user.id),
+        getSuspendedBookings(admin),
       ]);
 
     for (const r of [approvedRes, rejectedRes, approvedMonthRes, rejectedMonthRes, recentRes, upcomingRes]) {
@@ -133,6 +134,7 @@ export async function GET(request) {
       pending: queue.actionable.slice(0, 5),
       pendingCount: queue.actionable.length,
       upstreamCount: queue.upstream.length,
+      suspendedCount: suspended.length,
       approvedCount: approvedRes.count || 0,
       rejectedCount: rejectedRes.count || 0,
       decidedThisMonth: (approvedMonthRes.count || 0) + (rejectedMonthRes.count || 0),

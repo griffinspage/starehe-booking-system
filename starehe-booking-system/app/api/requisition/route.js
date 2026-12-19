@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { ownClubSuspension, CLUB_SUSPENDED_MESSAGE } from '@/lib/suspensions';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
@@ -106,6 +107,12 @@ export async function POST(request) {
       .maybeSingle();
 
     const alreadySubmitted = existing?.status === 'submitted';
+
+    // A club suspended by the Director cannot send new requests into the
+    // approval chain (also enforced by a DB trigger). Drafts can still be saved.
+    if (submit && !alreadySubmitted && (await ownClubSuspension(supabase, user.id))) {
+      return NextResponse.json({ error: CLUB_SUSPENDED_MESSAGE, clubSuspended: true }, { status: 403 });
+    }
 
     const payload = {
       booking_id: bookingId,

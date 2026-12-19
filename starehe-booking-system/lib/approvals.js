@@ -4,6 +4,7 @@
 // user's approver role first (see requireRole in lib/auth.js).
 
 import { APPROVAL_CHAIN, ROLE_ORDER } from '@/utils/approvalStages';
+import { activeBookingSuspensions } from '@/lib/suspensions';
 
 export const REQUISITION_ITEMS = [
   ['needs_bus', 'Bus'],
@@ -37,6 +38,8 @@ function groupBy(rows, key) {
  * Pending work for a role.
  *   actionable — every earlier stage approved AND the requisition submitted
  *   upstream   — submitted, but still waiting on an earlier stage
+ * Bookings the Director has suspended are left out of both lists (they are
+ * listed separately by getSuspendedBookings) until the suspension is lifted.
  * A booking only enters the chain once the patron submits the requisition
  * (that is also when SM1 is notified), so drafts never reach approvers.
  */
@@ -53,7 +56,9 @@ export async function getRoleQueue(admin, role) {
 
   if (error) throw error;
 
-  const open = (mine || []).filter((a) => a.bookings && a.bookings.status === 'pending');
+  const pendingRows = (mine || []).filter((a) => a.bookings && a.bookings.status === 'pending');
+  const suspensions = await activeBookingSuspensions(admin, pendingRows.map((a) => a.booking_id));
+  const open = pendingRows.filter((a) => !suspensions.has(a.booking_id));
   const bookingIds = unique(open.map((a) => a.booking_id));
   if (bookingIds.length === 0) return { actionable: [], upstream: [] };
 
@@ -154,4 +159,52 @@ export async function getRoleQueue(admin, role) {
   );
 
   return { actionable, upstream };
+}
+
+/**
+ * Every booking the Director currently has suspended (pending or approved),
+ * for all approvers — whether or not it has reached their stage yet.
+ */
+export async function getSuspendedBookings(admin) {
+  const suspensions = await activeBookingSuspensions(admin);
+  const ids = [...suspensions.keys()];
+  if (ids.length === 0) return [];
+
+  const [bookingsRes, chainRes, mlRes] = await Promise.all([
+    admin
+      .from('bookings')
+      .select('id, booking_number, function_name, booking_date, venue, status, club_patron_id')
+      .in('id', ids)
+      .in('status', ['pending', 'approved']),
+    admin.from('approvals').select('booking_id, approver_role, decision').in('booking_id', ids),
+    admin.from('master_lists').select('booking_id, club_name, function_name, function_date, venue').in('booking_id', ids),
+  ]);
+  if (bookingsRes.error) throw bookingsRes.error;
+
+  const chainByBooking = groupBy(chainRes.data, 'booking_id');
+  const mlByBooking = byKey(mlRes.data, 'booking_id');
+
+  return (bookingsRes.data || [])
+    .map((b) => {
+      const ml = mlByBooking.get(b.id);
+      const chain = chainByBooking.get(b.id) || [];
+      const s = suspensions.get(b.id);
+      return {
+        bookingId: b.id,
+        bookingNumber: b.booking_number,
+        functionName: ml?.function_name || b.function_name,
+        clubName: ml?.club_name || 'Club',
+        venue: ml?.venue || b.venue,
+        functionDate: ml?.function_date || b.booking_date,
+        status: b.status,
+        reason: s.reason,
+        suspendedAt: s.suspendedAt,
+        suspendedBy: s.suspendedBy,
+        chain: APPROVAL_CHAIN.map((r) => ({
+          role: r,
+          decision: chain.find((c) => c.approver_role === r)?.decision || 'pending',
+        })),
+      };
+    })
+    .sort((x, y) => String(y.suspendedAt).localeCompare(String(x.suspendedAt)));
 }

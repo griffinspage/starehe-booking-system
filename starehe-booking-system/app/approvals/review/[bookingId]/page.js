@@ -69,7 +69,7 @@ export default function ApprovalReviewPage() {
 
   const { booking, masterList } = data;
   // Flags can only change while the booking is still going through approval.
-  const canFlag = booking.status === 'pending';
+  const canFlag = booking.status === 'pending' && !data.suspension && data.viewerRole !== 'director';
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -87,7 +87,7 @@ export default function ApprovalReviewPage() {
           </h1>
           <p className="mt-1 font-mono text-sm text-ink-muted">{booking.booking_number}</p>
         </div>
-        <StatusBadge status={booking.status} />
+        {data.suspension ? <span className="badge-rejected">Suspended by Director</span> : <StatusBadge status={booking.status} />}
       </div>
 
       <BookingDetails data={data} onFlag={canFlag ? setFlag : undefined} flaggingId={flaggingId} />

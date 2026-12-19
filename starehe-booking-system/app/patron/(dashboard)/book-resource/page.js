@@ -9,6 +9,8 @@ import { LuTriangleAlert, LuProjector, LuBus, LuMonitor } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
+import BrandLoader from '@/components/brand/BrandLoader';
+import ClubSuspendedNotice from '@/components/dashboard/ClubSuspendedNotice';
 import { bookResourceSchema, validateThreeDayRule } from '@/utils/validation';
 
 const RESOURCE_OPTIONS = [
@@ -21,6 +23,19 @@ export default function BookResourcePage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [dateWarning, setDateWarning] = useState('');
+  const [clubStatus, setClubStatus] = useState({ loading: true, suspension: null });
+
+  // A club suspended by the Director cannot book.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/patron/club-status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => !cancelled && setClubStatus({ loading: false, suspension: d?.suspension || null }))
+      .catch(() => !cancelled && setClubStatus({ loading: false, suspension: null }));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const {
     register,
@@ -68,6 +83,10 @@ export default function BookResourcePage() {
 
       if (!res.ok) {
         toast.error(data.error || 'Could not create the booking.');
+        if (data.clubSuspended) {
+          const status = await fetch('/api/patron/club-status', { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+          setClubStatus({ loading: false, suspension: status?.suspension || null });
+        }
         return;
       }
 
@@ -79,6 +98,20 @@ export default function BookResourcePage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (clubStatus.loading) return <BrandLoader label="Loading" />;
+
+  if (clubStatus.suspension) {
+    return (
+      <div>
+        <h1 className="font-display text-2xl font-semibold text-ink">Book Resources</h1>
+        <p className="mt-1 text-sm text-ink-muted">Booking is paused for your club.</p>
+        <div className="mt-6">
+          <ClubSuspendedNotice suspension={clubStatus.suspension} />
+        </div>
+      </div>
+    );
   }
 
   return (

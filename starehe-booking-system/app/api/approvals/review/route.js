@@ -1,17 +1,19 @@
 export const dynamic = 'force-dynamic';
 
 // app/api/approvals/review/route.js
-// GET ?bookingId=... — lets an approver (SM1-SM4, Welfare Head, or admin)
+// GET ?bookingId=... — lets an approver (SM1-SM4, Welfare Head), the Director or admin
 // view the booking's master list, its student rows, and the requisition —
 // everything they need to actually review before approving and signing.
 // Reads use the service-role client after the explicit role check below.
-// Also returns the approval timeline and the patron's contact details.
+// Also returns the approval timeline, the patron's contact details and any
+// active Director suspension of the booking or the club.
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { activeBookingSuspensions, activeClubSuspensions } from '@/lib/suspensions';
 
-const APPROVER_ROLES = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'admin'];
+const APPROVER_ROLES = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'admin'];
 
 export async function GET(request) {
   const supabase = await createClient();
@@ -87,5 +89,20 @@ export async function GET(request) {
     decidedBy: nameOf.get(a.approver_id) || null,
   }));
 
-  return NextResponse.json({ booking, masterList, students, requisition, approvals, patron, viewerRole: profile.role });
+  const [bookingSuspensions, clubSuspensions] = await Promise.all([
+    activeBookingSuspensions(adminSupabase, [bookingId]),
+    booking.club_patron_id ? activeClubSuspensions(adminSupabase, [booking.club_patron_id]) : Promise.resolve(new Map()),
+  ]);
+
+  return NextResponse.json({
+    booking,
+    masterList,
+    students,
+    requisition,
+    approvals,
+    patron,
+    suspension: bookingSuspensions.get(bookingId) || null,
+    clubSuspension: clubSuspensions.get(booking.club_patron_id) || null,
+    viewerRole: profile.role,
+  });
 }

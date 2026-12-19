@@ -10,6 +10,7 @@ export const maxDuration = 60;
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { activeBookingSuspensions } from '@/lib/suspensions';
 
 export async function POST(request) {
   try {
@@ -133,6 +134,18 @@ export async function POST(request) {
         {
           error:
             'The patron has not submitted the requisition for this booking yet.',
+        },
+        { status: 409 }
+      );
+    }
+
+    // The Director has paused this booking — nobody may sign it until lifted.
+    const suspensions = await activeBookingSuspensions(admin, [approval.booking_id]);
+    const suspension = suspensions.get(approval.booking_id);
+    if (suspension) {
+      return NextResponse.json(
+        {
+          error: `This booking has been suspended by the Director (${suspension.reason}). It cannot be approved or rejected until the suspension is lifted.`,
         },
         { status: 409 }
       );

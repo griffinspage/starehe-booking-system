@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { LuCircleCheck, LuCircleX, LuArrowRight, LuSignature, LuTimer, LuChartColumn } from 'react-icons/lu';
+import { LuCircleCheck, LuCircleX, LuArrowRight, LuSignature, LuTimer, LuChartColumn, LuOctagonPause } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatCard from '@/components/ui/StatCard';
 import StatusBadge from '@/components/ui/StatusBadge';
@@ -126,6 +126,24 @@ export default function ApproverDashboard({ params }) {
             <span className="font-semibold text-night">Save your signature</span> to approve requests with a single click.
           </span>
           <LuArrowRight className="h-4 w-4 text-ink-faint group-hover:text-clay" />
+        </Link>
+      )}
+
+      {data.suspendedCount > 0 && (
+        <Link
+          href={`${base}/queue`}
+          className="group flex items-center gap-3 rounded-card border border-ember-200 bg-white px-5 py-4 transition-colors hover:border-ember-300"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ember-50 text-ember">
+            <LuOctagonPause className="h-4 w-4" />
+          </span>
+          <span className="flex-1 text-sm text-ink-muted">
+            <span className="font-semibold text-night">
+              {data.suspendedCount} booking{data.suspendedCount === 1 ? '' : 's'} suspended by the Director.
+            </span>{' '}
+            No approvals can be recorded on {data.suspendedCount === 1 ? 'it' : 'them'} until lifted.
+          </span>
+          <LuArrowRight className="h-4 w-4 text-ink-faint group-hover:text-ember" />
         </Link>
       )}
 
