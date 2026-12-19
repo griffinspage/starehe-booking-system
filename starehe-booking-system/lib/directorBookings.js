@@ -5,6 +5,7 @@
 import { APPROVAL_CHAIN, ROLE_LABELS } from '@/utils/approvalStages';
 import { fetchAll } from '@/lib/director';
 import { activeBookingSuspensions, activeClubSuspensions } from '@/lib/suspensions';
+import { realPatronName } from '@/utils/patronName';
 
 const unique = (list) => [...new Set(list.filter(Boolean))];
 
@@ -56,11 +57,12 @@ export async function listDirectorBookings(admin) {
   const ids = bookings.map((b) => b.id);
   if (ids.length === 0) return [];
 
-  const [approvals, requisitions, lists, patrons, suspensions, clubSuspensions] = await Promise.all([
+  const [approvals, requisitions, lists, patrons, patronRows, suspensions, clubSuspensions] = await Promise.all([
     inChunks(admin, 'approvals', 'booking_id, approver_role, decision, decided_at', 'booking_id', ids),
     inChunks(admin, 'requisitions', 'booking_id, status, submitted_at', 'booking_id', ids),
     inChunks(admin, 'master_lists', 'booking_id, club_name, function_name, function_date, venue', 'booking_id', ids),
     inChunks(admin, 'users', 'id, full_name, club_name', 'id', bookings.map((b) => b.club_patron_id)),
+    inChunks(admin, 'club_patrons', 'id, patron_name', 'id', bookings.map((b) => b.club_patron_id)),
     activeBookingSuspensions(admin, null),
     activeClubSuspensions(admin, null),
   ]);
@@ -73,6 +75,7 @@ export async function listDirectorBookings(admin) {
   const reqBy = new Map(requisitions.map((r) => [r.booking_id, r]));
   const listBy = new Map(lists.map((l) => [l.booking_id, l]));
   const patronBy = new Map(patrons.map((p) => [p.id, p]));
+  const patronNameBy = new Map(patronRows.map((p) => [p.id, p.patron_name]));
 
   return bookings.map((b) => {
     const rows = approvalsBy.get(b.id) || [];
@@ -92,7 +95,7 @@ export async function listDirectorBookings(admin) {
       functionName: ml?.function_name || b.function_name || 'Club function',
       clubName: ml?.club_name || patron?.club_name || 'Club',
       patronId: b.club_patron_id,
-      patronName: patron?.full_name || null,
+      patronName: realPatronName({ patronName: patronNameBy.get(b.club_patron_id), fullName: patron?.full_name, clubName: patron?.club_name }),
       functionDate: ml?.function_date || b.booking_date,
       venue: ml?.venue || b.venue,
       expectedStudents: b.expected_students,

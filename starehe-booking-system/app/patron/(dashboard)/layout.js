@@ -1,5 +1,6 @@
 import Sidebar from '@/components/layout/Sidebar';
 import { createClient } from '@/lib/supabase/server';
+import { realPatronName } from '@/utils/patronName';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,14 +11,20 @@ export default async function PatronLayout({ children }) {
   } = await supabase.auth.getUser();
 
   let profile = null;
+  let patron = null;
   if (user) {
-    const { data } = await supabase.from('users').select('full_name, club_name, email').eq('id', user.id).single();
+    const [{ data }, { data: cp }] = await Promise.all([
+      supabase.from('users').select('full_name, club_name, email').eq('id', user.id).single(),
+      supabase.from('club_patrons').select('patron_name').eq('id', user.id).maybeSingle(),
+    ]);
     profile = data;
+    patron = cp;
   }
 
+  const name = realPatronName({ patronName: patron?.patron_name, fullName: profile?.full_name, clubName: profile?.club_name });
   const sidebarUser = {
-    name: profile?.full_name || profile?.club_name || 'Club Patron',
-    detail: profile?.full_name ? profile?.club_name : profile?.email,
+    name: name || profile?.club_name || 'Club Patron',
+    detail: name ? profile?.club_name : profile?.email,
   };
 
   return (

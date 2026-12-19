@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { realPatronName } from '@/utils/patronName';
 
 async function requireAdmin(supabase) {
   const {
@@ -49,7 +50,7 @@ if (error) {
 // Get phone numbers (optional)
 const { data: patronInfo } = await admin
   .from('club_patrons')
-  .select('id, phone_number');
+  .select('id, phone_number, patron_name');
 
 // Get bookings
 const { data: bookings } = await admin
@@ -66,7 +67,7 @@ const clubs = (patrons || []).map((p) => {
   return {
     id: p.id,
     clubName: p.club_name,
-    patronName: p.full_name,
+    patronName: realPatronName({ patronName: info?.patron_name, fullName: p.full_name, clubName: p.club_name }),
     phoneNumber: info?.phone_number || '',
     email: p.email,
     totalBookings: clubBookings.length,

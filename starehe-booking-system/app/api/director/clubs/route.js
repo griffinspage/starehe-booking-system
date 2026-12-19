@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireDirector, fetchAll } from '@/lib/director';
 import { activeClubSuspensions } from '@/lib/suspensions';
+import { realPatronName } from '@/utils/patronName';
 
 export async function GET() {
   const auth = await requireDirector();
@@ -49,7 +50,7 @@ export async function GET() {
       return {
         patronId: p.id,
         clubName: p.club_name || extra?.club_name || 'Unnamed club',
-        patronName: p.full_name || extra?.patron_name || null,
+        patronName: realPatronName({ patronName: extra?.patron_name, fullName: p.full_name, clubName: p.club_name }),
         email: p.email,
         phone: extra?.phone_number || p.phone || null,
         registeredAt: p.created_at,

@@ -20,6 +20,13 @@ export const teacherBookingSchema = z.object({
 
 export const patronSignupSchema = z
   .object({
+    patronName: z
+      .string()
+      .trim()
+      .min(3, 'Enter your full name')
+      .max(80, 'Name is too long')
+      .regex(/^[\p{L}][\p{L}\s.'-]*$/u, 'Use letters only (spaces, hyphens and apostrophes are fine)')
+      .refine((v) => v.split(/\s+/).length >= 2, 'Enter your first and last name'),
     clubName: z.string().trim().min(2, 'Enter the club name'),
     email: z.string().trim().email('Enter a valid email address'),
     password: z.string().min(1, 'Choose a password'),
@@ -28,7 +35,7 @@ export const patronSignupSchema = z
   })
   .superRefine((data, ctx) => {
     // Must meet every rule in utils/passwordPolicy.js (not just a length)
-    const problem = passwordProblem(data.password, { email: data.email, clubName: data.clubName });
+    const problem = passwordProblem(data.password, { email: data.email, clubName: data.clubName, name: data.patronName });
     if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ['password'] });
     if (data.password !== data.confirmPassword) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Passwords do not match', path: ['confirmPassword'] });

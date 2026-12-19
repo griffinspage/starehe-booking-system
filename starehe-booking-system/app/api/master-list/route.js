@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { normalizeColumns } from '@/utils/masterListColumns';
+import { realPatronName } from '@/utils/patronName';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
@@ -46,7 +47,17 @@ const masterList = masterResult.data;
     students = data || [];
   }
 
-  return NextResponse.json({ booking, masterList, students });
+  // The patron's own name, used to pre-fill "Teacher in Charge" on a new list
+  let patronName = null;
+  if (booking?.club_patron_id) {
+    const [{ data: u }, { data: cp }] = await Promise.all([
+      supabase.from('users').select('full_name, club_name').eq('id', booking.club_patron_id).maybeSingle(),
+      supabase.from('club_patrons').select('patron_name').eq('id', booking.club_patron_id).maybeSingle(),
+    ]);
+    patronName = realPatronName({ patronName: cp?.patron_name, fullName: u?.full_name, clubName: u?.club_name });
+  }
+
+  return NextResponse.json({ booking, masterList, students, patronName });
 }
 
 export async function POST(request) {

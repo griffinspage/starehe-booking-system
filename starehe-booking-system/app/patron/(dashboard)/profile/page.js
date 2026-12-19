@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { LuUserRound, LuCamera, LuLock } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
@@ -9,11 +10,13 @@ import Input from '@/components/ui/Input';
 import PasswordInput from '@/components/ui/PasswordInput';
 import PasswordStrength from '@/components/auth/PasswordStrength';
 import { passwordProblem } from '@/utils/passwordPolicy';
+import { realPatronName } from '@/utils/patronName';
 import Button from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
 import BrandLoader from '@/components/brand/BrandLoader';
 
 export default function ProfilePage() {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -25,6 +28,7 @@ export default function ProfilePage() {
   const [clubName, setClubName] = useState('');
   const [patronName, setPatronName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [detailErrors, setDetailErrors] = useState({});
   const [avatarUrl, setAvatarUrl] = useState(null);
 
   const [newPassword, setNewPassword] = useState('');
@@ -53,35 +57,47 @@ export default function ProfilePage() {
     const { data: patron } = await supabase.from('club_patrons').select('*').eq('id', user.id).single();
 
     if (profile) {
-      setClubName(profile.club_name || '');
+      setClubName(profile.club_name || patron?.club_name || '');
       setAvatarUrl(profile.avatar_url || null);
     }
-    if (patron) {
-      setPatronName(patron.patron_name || '');
-      setPhoneNumber(patron.phone_number || '');
-    }
+    setPatronName(
+      realPatronName({ patronName: patron?.patron_name, fullName: profile?.full_name, clubName: profile?.club_name }) || ''
+    );
+    setPhoneNumber(patron?.phone_number || profile?.phone || '');
 
     setLoading(false);
   }
 
   async function saveDetails() {
+    const name = patronName.trim().replace(/\s+/g, ' ');
+    const club = clubName.trim();
+    const errors = {};
+    if (club.length < 2) errors.clubName = 'Enter the club name.';
+    if (name.length < 3 || name.split(' ').length < 2) errors.patronName = 'Enter your first and last name.';
+    else if (name.length > 80) errors.patronName = 'Name is too long.';
+    setDetailErrors(errors);
+    if (Object.keys(errors).length) return;
+
     setSaving(true);
     const supabase = createClient();
 
     try {
       const { error: usersError } = await supabase
         .from('users')
-        .update({ club_name: clubName, full_name: patronName || clubName })
+        .update({ club_name: club, full_name: name })
         .eq('id', userId);
       if (usersError) throw usersError;
 
+      // upsert: older accounts may not have a club_patrons row yet
       const { error: patronError } = await supabase
         .from('club_patrons')
-        .update({ club_name: clubName, patron_name: patronName, phone_number: phoneNumber })
-        .eq('id', userId);
+        .upsert({ id: userId, club_name: club, patron_name: name, phone_number: phoneNumber.trim() || null });
       if (patronError) throw patronError;
 
+      setPatronName(name);
+      setClubName(club);
       toast.success('Profile updated.');
+      router.refresh(); // sidebar shows the new name
     } catch (err) {
       console.error(err);
       toast.error('Could not save your details.');
@@ -194,8 +210,16 @@ if (uploadError) throw uploadError;
       </Card>
 
       <Card className="mb-5 space-y-5">
-        <Input id="clubName" label="Club Name" value={clubName} onChange={(e) => setClubName(e.target.value)} />
-        <Input id="patronName" label="Patron Name" value={patronName} onChange={(e) => setPatronName(e.target.value)} />
+        <Input
+          id="patronName"
+          label="Your full name (patron in charge)"
+          placeholder="e.g. Jane Wanjiru Mwangi"
+          value={patronName}
+          error={detailErrors.patronName}
+          hint="Shown to approvers and the Director, and filled in as Teacher in Charge on new master lists."
+          onChange={(e) => setPatronName(e.target.value)}
+        />
+        <Input id="clubName" label="Club Name" value={clubName} error={detailErrors.clubName} onChange={(e) => setClubName(e.target.value)} />
         <Input id="phoneNumber" label="Phone Number" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} />
         <Input id="email" label="Email" value={email} disabled hint="Contact the office to change your registered email." />
 

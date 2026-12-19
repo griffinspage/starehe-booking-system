@@ -78,7 +78,7 @@ function MasterListContent() {
             venue: ml?.venue || data.booking.venue || '',
             functionDate: ml?.function_date || data.booking.booking_date || '',
             departureTime: (ml?.departure_time || ml?.function_time || '').slice(0, 5),
-            teacherInCharge: ml?.teacher_in_charge || '',
+            teacherInCharge: ml?.teacher_in_charge || data.patronName || '',
             purpose: ml?.purpose || data.booking.purpose || '',
           });
         }

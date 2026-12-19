@@ -28,9 +28,9 @@ export default function SignupPage() {
     formState: { errors },
   } = useForm({ resolver: zodResolver(patronSignupSchema), defaultValues: { remember: true } });
 
-  const [password, email, clubName] = watch(['password', 'email', 'clubName']);
+  const [password, email, clubName, patronName] = watch(['password', 'email', 'clubName', 'patronName']);
 
-  async function onSubmit({ clubName, email, password, remember }) {
+  async function onSubmit({ patronName, clubName, email, password, remember }) {
     saveRememberPref(remember);
     setSubmitting(true);
     const supabase = createClient();
@@ -39,7 +39,8 @@ export default function SignupPage() {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { club_name: clubName } },
+        // full_name → users.full_name and club_patrons.patron_name (patron in charge)
+        options: { data: { club_name: clubName.trim(), full_name: patronName.trim().replace(/s+/g, ' ') } },
       });
 
       if (error) {
@@ -91,6 +92,14 @@ export default function SignupPage() {
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Input
+          id="patronName"
+          label="Your full name (patron in charge)"
+          placeholder="e.g. Jane Wanjiru Mwangi"
+          autoComplete="name"
+          error={errors.patronName?.message}
+          {...register('patronName')}
+        />
+        <Input
           id="clubName"
           label="Club / society name"
           placeholder="e.g. Journalism & Media Club"
@@ -115,7 +124,7 @@ export default function SignupPage() {
             error={errors.password?.message}
             {...register('password')}
           />
-          <PasswordStrength password={password} context={{ email, clubName }} />
+          <PasswordStrength password={password} context={{ email, clubName, name: patronName }} />
         </div>
         <PasswordInput
           id="confirmPassword"

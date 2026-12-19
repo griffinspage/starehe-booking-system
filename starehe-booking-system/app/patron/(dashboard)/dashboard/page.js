@@ -9,6 +9,7 @@ import {
   LuCircleAlert,
   LuFileCheck,
   LuCalendarDays,
+  LuUserRoundPen,
 } from 'react-icons/lu';
 
 import { createClient } from '@/lib/supabase/server';
@@ -17,6 +18,7 @@ import StatusBadge from '@/components/ui/StatusBadge';
 import DownloadApprovedPdf from '@/components/dashboard/DownloadApprovedPdf';
 import ClubSuspendedNotice from '@/components/dashboard/ClubSuspendedNotice';
 import { ownClubSuspension } from '@/lib/suspensions';
+import { realPatronName } from '@/utils/patronName';
 import { APPROVAL_CHAIN, ROLE_LABELS } from '@/utils/approvalStages';
 import { formatDate } from '@/utils/time';
 
@@ -98,7 +100,7 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const [{ data: profile }, { data: bookingRows }, { data: resources }] = await Promise.all([
+  const [{ data: profile }, { data: bookingRows }, { data: resources }, { data: patronRow }] = await Promise.all([
     supabase.from('users').select('full_name, club_name').eq('id', user.id).single(),
     supabase
       .from('bookings')
@@ -106,6 +108,7 @@ export default async function DashboardPage() {
       .eq('club_patron_id', user.id)
       .order('created_at', { ascending: false }),
     supabase.from('resources').select('resource_type, status'),
+    supabase.from('club_patrons').select('patron_name').eq('id', user.id).maybeSingle(),
   ]);
 
   const bookings = bookingRows || [];
@@ -179,7 +182,8 @@ export default async function DashboardPage() {
   });
 
   const clubName = profile?.club_name;
-  const firstName = profile?.full_name?.split(' ')[0];
+  const patronName = realPatronName({ patronName: patronRow?.patron_name, fullName: profile?.full_name, clubName });
+  const firstName = patronName?.split(' ')[0];
 
   return (
     <div className="space-y-6">
@@ -209,6 +213,22 @@ export default async function DashboardPage() {
       </div>
 
       <ClubSuspendedNotice suspension={clubSuspension} />
+
+      {!patronName && (
+        <Link
+          href="/patron/profile"
+          className="group flex items-center gap-3 rounded-card border border-gold-200 bg-white px-5 py-4 transition-colors hover:border-clay/50"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-butter text-clay">
+            <LuUserRoundPen className="h-4 w-4" />
+          </span>
+          <span className="flex-1 text-sm text-ink-muted">
+            <span className="font-semibold text-night">Add your name as the patron in charge.</span> Approvers and the Director
+            see it on every booking, and it fills in &ldquo;Teacher in Charge&rdquo; on new master lists.
+          </span>
+          <LuArrowRight className="h-4 w-4 text-ink-faint group-hover:text-clay" />
+        </Link>
+      )}
 
       {/* Needs attention */}
       {drafts.length > 0 && !clubSuspension && (
