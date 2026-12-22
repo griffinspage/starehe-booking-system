@@ -244,7 +244,7 @@ const MasterListGrid = forwardRef(function MasterListGrid(
       </div>
 
       <div className="p-3">
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="relative isolate z-0 overflow-hidden rounded-lg border border-border">
           <GridTable
             hotRef={hotRef}
             data={data}

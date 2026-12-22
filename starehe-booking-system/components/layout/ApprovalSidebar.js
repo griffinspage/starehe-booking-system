@@ -59,7 +59,7 @@ export default function ApprovalSidebar({ stage, role, name }) {
     {
       title: 'General',
       items: [
-        { href: `${base}/signature`, label: 'My Signature', icon: LuSignature },
+        { href: `${base}/signature`, label: 'Signature & Stamp', icon: LuSignature },
         { href: `${base}/notifications`, label: 'Notifications', icon: LuBellRing, badge: counts.unreadCount },
       ],
     },

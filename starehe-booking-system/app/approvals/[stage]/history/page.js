@@ -1,7 +1,7 @@
 'use client';
 
-import { peekCached, fetchCached } from '@/lib/clientCache';
-import { useEffect, useMemo, useState } from 'react';
+import { peekCached, fetchCached, clearClientCache } from '@/lib/clientCache';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import notify from '@/lib/notify';
 import { LuHistory, LuSearch, LuCircleCheck, LuCircleX, LuDownload, LuChevronRight } from 'react-icons/lu';
@@ -10,6 +10,7 @@ import Select from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import StatusBadge from '@/components/ui/StatusBadge';
 import BrandLoader from '@/components/brand/BrandLoader';
+import DocumentsStatus from '@/components/approvals/DocumentsStatus';
 import { formatDate, formatDateTime } from '@/utils/time';
 
 const PAGE_SIZE = 25;
@@ -59,29 +60,47 @@ export default function ApprovalHistoryPage() {
   const [period, setPeriod] = useState('all');
   const [shown, setShown] = useState(PAGE_SIZE);
 
-  useEffect(() => {
-    async function load() {
-      const url = '/api/approvals/history';
-      const cached = peekCached(url);
-      if (cached) {
-        setItems(cached.items || []);
-        setTruncated(!!cached.truncated);
-        setLoading(false);
-      }
-      try {
-        const { res, data } = await fetchCached(url);
-        if (!res.ok) throw new Error(data.error);
-        setItems(data.items || []);
-        setTruncated(!!data.truncated);
-      } catch (err) {
-        console.error(err);
-        notify.error("Couldn't load your approval history", 'Please refresh the page to try again.');
-      } finally {
-        setLoading(false);
-      }
+  const load = useCallback(async ({ fresh = false, quiet = false } = {}) => {
+    const url = '/api/approvals/history';
+    if (fresh) clearClientCache(url);
+    const cached = peekCached(url);
+    if (cached) {
+      setItems(cached.items || []);
+      setTruncated(!!cached.truncated);
+      setLoading(false);
     }
-    load();
+    try {
+      const { res, data } = await fetchCached(url);
+      if (!res.ok) throw new Error(data.error);
+      setItems(data.items || []);
+      setTruncated(!!data.truncated);
+    } catch (err) {
+      console.error(err);
+      if (!quiet) notify.error("Couldn't load your approval history", 'Please refresh the page to try again.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // While any documents are still being sent, refresh quietly so the status
+  // changes on its own (for up to two minutes).
+  const sending = items.some((r) => r.documents?.status === 'processing');
+  useEffect(() => {
+    if (!sending) return undefined;
+    let rounds = 0;
+    const timer = setInterval(() => {
+      rounds += 1;
+      if (rounds > 30) clearInterval(timer);
+      load({ fresh: true, quiet: true });
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [sending, load]);
+
+  const refresh = useCallback(() => load({ fresh: true, quiet: true }), [load]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -202,7 +221,15 @@ export default function ApprovalHistoryPage() {
                       <DecisionBadge decision={r.decision} />
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={r.bookingStatus} />
+                      <div className="flex flex-col items-start gap-2">
+                        <StatusBadge status={r.bookingStatus} />
+                        <DocumentsStatus
+                          bookingId={r.bookingId}
+                          functionName={r.functionName}
+                          documents={r.documents}
+                          onChanged={refresh}
+                        />
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Link
@@ -221,18 +248,30 @@ export default function ApprovalHistoryPage() {
           {/* Mobile cards */}
           <div className="space-y-3 md:hidden">
             {filtered.slice(0, shown).map((r) => (
-              <Link key={r.approvalId} href={`/approvals/review/${r.bookingId}`} className="card block p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">{r.clubName || r.functionName}</p>
-                    <p className="truncate text-xs text-ink-muted">{r.functionName}</p>
+              <div key={r.approvalId} className="card p-4">
+                <Link href={`/approvals/review/${r.bookingId}`} className="block">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-ink">{r.clubName || r.functionName}</p>
+                      <p className="truncate text-xs text-ink-muted">{r.functionName}</p>
+                    </div>
+                    <DecisionBadge decision={r.decision} />
                   </div>
-                  <DecisionBadge decision={r.decision} />
-                </div>
-                <p className="mt-2 text-xs text-ink-faint">
-                  Decided {formatDateTime(r.decidedAt)} · Function {formatDate(r.functionDate)}
-                </p>
-              </Link>
+                  <p className="mt-2 text-xs text-ink-faint">
+                    Decided {formatDateTime(r.decidedAt)} · Function {formatDate(r.functionDate)}
+                  </p>
+                </Link>
+                {r.documents && (
+                  <div className="mt-3 border-t border-border pt-3">
+                    <DocumentsStatus
+                      bookingId={r.bookingId}
+                      functionName={r.functionName}
+                      documents={r.documents}
+                      onChanged={refresh}
+                    />
+                  </div>
+                )}
+              </div>
             ))}
           </div>
 

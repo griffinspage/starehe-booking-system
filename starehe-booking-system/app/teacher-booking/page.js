@@ -3,19 +3,18 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import notify from '@/lib/notify';
-import { LuArrowLeft, LuProjector, LuMonitor, LuCircleCheck } from 'react-icons/lu';
+import { LuProjector, LuMonitor, LuCircleCheck } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
+import BackButton from '@/components/ui/BackButton';
 import TimePicker from '@/components/ui/TimePicker';
 import { teacherBookingSchema } from '@/utils/validation';
 
 export default function TeacherBookingPage() {
-  const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
 
@@ -90,12 +89,7 @@ export default function TeacherBookingPage() {
             <Image src="/brand/starehe-crest.png" alt="Starehe crest" width={138} height={171} priority className="h-10 w-auto" />
             <span className="font-display text-sm font-semibold text-night">Starehe SBMS</span>
           </Link>
-          <button
-            onClick={() => router.push('/')}
-            className="flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-night"
-          >
-            <LuArrowLeft className="h-4 w-4" /> Home
-          </button>
+          <BackButton href="/" label="Home" smart={false} />
         </div>
 
         <p className="eyebrow text-ember">No account needed</p>

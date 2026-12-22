@@ -5,6 +5,10 @@
 //   2. trims empty space around the ink
 //   3. scales to at most 600×240 and pads slightly
 // The server re-validates the result (PNG, size, dimensions).
+//
+// prepareStampImage does the same for an office stamp (rubber-stamp photo or
+// a digital stamp): it keeps the stamp's colour and shape and fits it in a
+// 400×400 square instead of a signature strip.
 
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
@@ -43,6 +47,28 @@ function canvasToBlob(canvas) {
  *   value usually means the photo should be cropped closer.
  */
 export async function prepareSignatureImage(file, { removeBackground = true } = {}) {
+  return prepareImage(file, {
+    removeBackground,
+    maxW: OUT_MAX_W,
+    maxH: OUT_MAX_H,
+    emptyMessage: "We couldn't find a signature in that image. Sign in dark ink on plain white paper and try again.",
+  });
+}
+
+/** Same as prepareSignatureImage, for a stamp (keeps colour, fits 400×400). */
+export async function prepareStampImage(file, { removeBackground = true } = {}) {
+  return prepareImage(file, {
+    removeBackground,
+    maxW: 400,
+    maxH: 400,
+    // Stamp ink is often red, purple or light blue: only clear true paper.
+    high: 232,
+    low: 190,
+    emptyMessage: "We couldn't find a stamp in that image. Stamp on plain white paper, photograph it in good light and try again.",
+  });
+}
+
+async function prepareImage(file, { removeBackground, maxW, maxH, high = 215, low = 150, emptyMessage }) {
   if (!file) throw new Error('Choose an image first.');
   if (file.type && !ACCEPTED_TYPES.includes(file.type)) {
     throw new Error('Use a PNG, JPG or WebP image.');
@@ -65,8 +91,8 @@ export async function prepareSignatureImage(file, { removeBackground = true } = 
 
   if (removeBackground) {
     // Paper → transparent, with a soft edge so pen strokes stay smooth.
-    const HIGH = 215; // at/above: background
-    const LOW = 150; // at/below: full ink
+    const HIGH = high; // at/above: background
+    const LOW = low; // at/below: full ink
     for (let i = 0; i < px.length; i += 4) {
       const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
       if (lum >= HIGH) px[i + 3] = 0;
@@ -92,14 +118,14 @@ export async function prepareSignatureImage(file, { removeBackground = true } = 
   }
 
   if (maxX < 0) {
-    throw new Error("We couldn't find a signature in that image. Sign in dark ink on plain white paper and try again.");
+    throw new Error(emptyMessage);
   }
 
   const cropW = maxX - minX + 1;
   const cropH = maxY - minY + 1;
   const coverage = (cropW * cropH) / (w * h);
 
-  const fit = Math.min(1, (OUT_MAX_W - PAD * 2) / cropW, (OUT_MAX_H - PAD * 2) / cropH);
+  const fit = Math.min(1, (maxW - PAD * 2) / cropW, (maxH - PAD * 2) / cropH);
   const outW = Math.round(cropW * fit) + PAD * 2;
   const outH = Math.round(cropH * fit) + PAD * 2;
 

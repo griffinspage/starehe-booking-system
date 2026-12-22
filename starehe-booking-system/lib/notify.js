@@ -6,17 +6,19 @@
 //
 //   notify.success('Booking confirmed', 'Reference SBMS-2026-000123.')
 //   notify.error("Couldn't save the master list", data.error)
+//   notify.progress('Sending…', null, { id })  // replace later with the same id
+//   notify.error('Failed', reason, { action: { label: 'Retry', onClick } })
 //   notify.network()                       // connection problems
 //   notify.fromResponse(data, "Couldn't load bookings")
 
 import toast from 'react-hot-toast';
 import AppToast from '@/components/ui/AppToast';
 
-const DURATION = { success: 4000, info: 5000, warning: 6000, error: 7000 };
+const DURATION = { success: 4000, info: 5000, warning: 6000, error: 7000, progress: Infinity };
 
 function show(tone, title, description, options = {}) {
-  const { id, duration } = options;
-  return toast.custom((t) => <AppToast t={t} tone={tone} title={title} description={description} />, {
+  const { id, duration, action } = options;
+  return toast.custom((t) => <AppToast t={t} tone={tone} title={title} description={description} action={action} />, {
     id,
     duration: duration ?? DURATION[tone],
   });
@@ -27,6 +29,8 @@ const notify = {
   info: (title, description, options) => show('info', title, description, options),
   warning: (title, description, options) => show('warning', title, description, options),
   error: (title, description, options) => show('error', title, description, options),
+  /** Work still running; stays until replaced (same id) or dismissed. */
+  progress: (title, description, options) => show('progress', title, description, options),
 
   /** The browser couldn't reach the server. Shown once even if several requests fail. */
   network: () =>

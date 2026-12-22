@@ -3,6 +3,8 @@ export const dynamic = 'force-dynamic';
 // app/api/approvals/history/route.js
 // GET — every decision made at the logged-in approver's stage (most recent
 // first), with the booking's current status so they can follow it up.
+// For the Head of Student Welfare it also reports the signed documents
+// (sent / email failed / failed, with the reason) and the kitchen's progress.
 
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -21,7 +23,7 @@ export async function GET() {
     const { data: rows, error } = await admin
       .from('approvals')
       .select(
-        'id, booking_id, decision, comment, decided_at, approver_id, bookings(id, booking_number, function_name, booking_date, venue, status)'
+        'id, booking_id, decision, comment, decided_at, approver_id, bookings(*)'
       )
       .eq('approver_role', auth.role)
       .neq('decision', 'pending')
@@ -33,14 +35,24 @@ export async function GET() {
     const bookingIds = [...new Set((rows || []).map((r) => r.booking_id))];
     const approverIds = [...new Set((rows || []).map((r) => r.approver_id).filter(Boolean))];
 
-    const [{ data: lists }, { data: people }] = await Promise.all([
+    const isWelfare = auth.role === 'welfare_head';
+    const approvedIds = isWelfare
+      ? (rows || []).filter((r) => r.decision === 'approved').map((r) => r.booking_id)
+      : [];
+
+    const [{ data: lists }, { data: people }, { data: kitchenRows }] = await Promise.all([
       bookingIds.length
         ? admin.from('master_lists').select('booking_id, club_name').in('booking_id', bookingIds)
         : Promise.resolve({ data: [] }),
       approverIds.length
         ? admin.from('users').select('id, full_name, email').in('id', approverIds)
         : Promise.resolve({ data: [] }),
+      approvedIds.length
+        ? admin.from('kitchen_orders').select('booking_id, status, cleared_at').in('booking_id', approvedIds)
+        : Promise.resolve({ data: [] }),
     ]);
+    // (kitchen_orders is missing before migration 05 — the query then returns no rows)
+    const kitchenOf = new Map((kitchenRows || []).map((k) => [k.booking_id, k]));
 
     const clubOf = new Map((lists || []).map((l) => [l.booking_id, l.club_name]));
     const nameOf = new Map((people || []).map((p) => [p.id, p.full_name || p.email]));
@@ -59,6 +71,15 @@ export async function GET() {
         venue: r.bookings?.venue,
         bookingStatus: r.bookings?.status,
         clubName: clubOf.get(r.booking_id) || null,
+        documents:
+          isWelfare && r.decision === 'approved'
+            ? {
+                status: r.bookings?.documents_status ?? (r.bookings?.pdf_path ? 'ready' : null),
+                error: r.bookings?.documents_error ?? null,
+                kitchen: kitchenOf.get(r.booking_id)?.status || null,
+                kitchenClearedAt: kitchenOf.get(r.booking_id)?.cleared_at || null,
+              }
+            : null,
       })),
       truncated: (rows || []).length === LIMIT,
     });

@@ -1,665 +1,267 @@
 export const dynamic = 'force-dynamic';
-// Final approval waits for PDF generation + email (a few seconds).
+// The response is sent straight away; on final approval the documents are
+// prepared in the background, which may take up to this long.
 export const maxDuration = 60;
 
 // app/api/approvals/decide/route.js
-// POST — records an approval/rejection, stores the signature,
-// and on final approval generates the PDF + sends the email
-// before responding.
+// POST (multipart) — records an approval or rejection with its signature.
+//
+//   approvalId, decision ('approved' | 'rejected'), comment
+//   signatureSource ('saved' | 'drawn') + signature (PNG)      — master list
+//   requisitionSignatureSource + requisitionSignature (PNG)    — Head of
+//       Student Welfare only: they also sign the requisition form
+//
+// On the final (Head of Student Welfare) approval the booking is marked
+// approved and the response returns immediately with documents:'processing'.
+// lib/documents.js then, in the background, sends the requisition to the
+// Kitchen Department, builds the signed PDF and emails it to the patron,
+// recording the exact outcome (GET /api/documents/status reads it).
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { activeBookingSuspensions } from '@/lib/suspensions';
+import { readSignatureChoice, storeSignature, SignatureError } from '@/lib/signatures';
+import { processApprovedDocuments, runInBackground, isMissingSchema } from '@/lib/documents';
 import { ROLE_LABELS } from '@/utils/approvalStages';
+
+const json = (body, status = 200) => NextResponse.json(body, { status });
 
 export async function POST(request) {
   try {
     const supabase = await createClient();
-
     const {
       data: { user },
     } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Not authenticated' },
-        { status: 401 }
-      );
-    }
+    if (!user) return json({ error: 'Not authenticated' }, 401);
 
     const formData = await request.formData();
-
     const approvalId = formData.get('approvalId');
     const decision = formData.get('decision');
-    const comment = formData.get('comment') || '';
-    const signatureFile = formData.get('signature');
-    // 'drawn' = PNG drawn on the pad and sent in `signature`;
-    // 'saved' = use the approver's saved signature on the server.
-    const signatureSource =
-      formData.get('signatureSource') === 'saved' ? 'saved' : 'drawn';
+    const comment = String(formData.get('comment') || '').trim().slice(0, 2000);
+    const masterChoice = readSignatureChoice(formData, 'signature');
+    const requisitionChoice = readSignatureChoice(formData, 'requisitionSignature');
 
-    // --------------------------------------------------
-    // 0. Validate request
-    // --------------------------------------------------
-
-    if (
-      !approvalId ||
-      !['approved', 'rejected'].includes(decision)
-    ) {
-      return NextResponse.json(
-        { error: 'Invalid request.' },
-        { status: 400 }
-      );
+    // ── 0. Validate ─────────────────────────────────────────────────────────
+    if (!approvalId || !['approved', 'rejected'].includes(decision)) {
+      return json({ error: 'Invalid request.' }, 400);
     }
-
-    if (
-      decision === 'approved' &&
-      signatureSource === 'drawn' &&
-      !signatureFile
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            'A signature is required to approve.',
-        },
-        { status: 400 }
-      );
+    if (decision === 'rejected' && !comment) {
+      return json({ error: 'Add a short reason so the patron knows why the request was rejected.' }, 400);
+    }
+    if (decision === 'approved' && !masterChoice.present) {
+      return json({ error: 'A signature is required to approve.' }, 400);
     }
 
     const admin = createAdminClient();
 
-    // --------------------------------------------------
-    // 1. Get approval + booking
-    // --------------------------------------------------
-
-    const {
-      data: approval,
-      error: approvalFetchError,
-    } = await admin
+    // ── 1. Approval + booking ──────────────────────────────────────────────
+    const { data: approval, error: approvalFetchError } = await admin
       .from('approvals')
       .select('*, bookings(*)')
       .eq('id', approvalId)
       .single();
+    if (approvalFetchError || !approval) return json({ error: 'Approval not found.' }, 404);
 
-    if (approvalFetchError || !approval) {
-      return NextResponse.json(
-        { error: 'Approval not found.' },
-        { status: 404 }
-      );
+    const isFinal = approval.approver_role === 'welfare_head';
+    if (decision === 'approved' && isFinal && !requisitionChoice.present) {
+      return json({ error: 'Sign the requisition form as well as the master list.' }, 400);
     }
 
-    // --------------------------------------------------
-    // 2. Prevent duplicate decisions
-    // --------------------------------------------------
-
-    if (
-      approval.decision &&
-      approval.decision !== 'pending'
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            `This approval has already been ${approval.decision}.`,
-        },
-        { status: 409 }
-      );
+    // ── 2. Still open, in the chain, not suspended ─────────────────────────
+    if (approval.decision && approval.decision !== 'pending') {
+      return json({ error: `This approval has already been ${approval.decision}.` }, 409);
     }
-
-    // --------------------------------------------------
-    // 2a. Booking must still be open, and in the chain
-    // --------------------------------------------------
-    //
-    // A booking rejected at an earlier stage can't be acted
-    // on, and a booking only enters the chain once the
-    // patron has submitted the requisition.
-
     if (approval.bookings?.status !== 'pending') {
-      return NextResponse.json(
-        {
-          error:
-            `This booking is already ${approval.bookings?.status || 'closed'} and can no longer be acted on.`,
-        },
-        { status: 409 }
+      return json(
+        { error: `This booking is already ${approval.bookings?.status || 'closed'} and can no longer be acted on.` },
+        409
       );
     }
 
     const { data: requisitionRow } = await admin
       .from('requisitions')
-      .select('status')
+      .select('id, status')
       .eq('booking_id', approval.booking_id)
       .maybeSingle();
-
     if (requisitionRow?.status !== 'submitted') {
-      return NextResponse.json(
-        {
-          error:
-            'The patron has not submitted the requisition for this booking yet.',
-        },
-        { status: 409 }
-      );
+      return json({ error: 'The patron has not submitted the requisition for this booking yet.' }, 409);
     }
 
-    // The Director has paused this booking — nobody may sign it until lifted.
-    const suspensions = await activeBookingSuspensions(admin, [approval.booking_id]);
-    const suspension = suspensions.get(approval.booking_id);
+    const suspension = (await activeBookingSuspensions(admin, [approval.booking_id])).get(approval.booking_id);
     if (suspension) {
-      return NextResponse.json(
+      return json(
         {
           error: `This booking has been suspended by the Director (${suspension.reason}). It cannot be approved or rejected until the suspension is lifted.`,
         },
-        { status: 409 }
+        409
       );
     }
 
-    // --------------------------------------------------
-    // 2A. Verify the user's approver role
-    // --------------------------------------------------
-
-    const {
-      data: profile,
-      error: profileError,
-    } = await admin
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    if (profileError || !profile) {
-      return NextResponse.json(
-        {
-          error:
-            'Could not verify your user role.',
-        },
-        { status: 403 }
-      );
-    }
-
+    // ── 2A. The caller holds this stage's role ─────────────────────────────
+    const { data: profile } = await admin.from('users').select('role').eq('id', user.id).single();
+    if (!profile) return json({ error: 'Could not verify your user role.' }, 403);
     if (profile.role !== approval.approver_role) {
-      return NextResponse.json(
+      return json(
         {
-          error:
-            `You are not authorized to make this approval. ` +
-            `This approval belongs to the ` +
-            `${approval.approver_role.toUpperCase()} stage.`,
+          error: `You are not authorized to make this approval. It belongs to the ${ROLE_LABELS[approval.approver_role] || approval.approver_role} stage.`,
         },
-        { status: 403 }
+        403
       );
     }
 
-    // --------------------------------------------------
-    // 2B. Enforce approval sequence
-    // --------------------------------------------------
-    //
-    // An approval cannot proceed unless every previous
-    // approval stage has been both approved and signed.
-    //
-    // Example:
-    //
-    // SM1 approved + signed
-    //        ↓
-    // SM2 can approve
-    //
-    // SM2 approved + signed
-    //        ↓
-    // SM3 can approve
-    //
-    // SM3 approved + signed
-    //        ↓
-    // SM4 can approve
-    //
-    // SM4 approved + signed
-    //        ↓
-    // Welfare Head can approve
-    //
-
-    if (
-      approval.sequence_order > 1 &&
-      decision === 'approved'
-    ) {
-      const {
-        data: priorApprovals,
-        error: priorApprovalsError,
-      } = await admin
+    // ── 2B. Every earlier stage approved and signed ────────────────────────
+    if (approval.sequence_order > 1 && decision === 'approved') {
+      const { data: prior, error: priorError } = await admin
         .from('approvals')
-        .select(
-          'sequence_order, approver_role, decision, signature_id'
-        )
-        .eq(
-          'booking_id',
-          approval.booking_id
-        )
-        .lt(
-          'sequence_order',
-          approval.sequence_order
-        )
-        .order('sequence_order', {
-          ascending: true,
-        });
+        .select('sequence_order, approver_role, decision, signature_id')
+        .eq('booking_id', approval.booking_id)
+        .lt('sequence_order', approval.sequence_order)
+        .order('sequence_order', { ascending: true });
+      if (priorError) throw priorError;
 
-      if (priorApprovalsError) {
-        throw priorApprovalsError;
-      }
-
-      const incompleteApproval = (
-        priorApprovals || []
-      ).find(
-        (prior) =>
-          prior.decision !== 'approved' ||
-          !prior.signature_id
-      );
-
-      if (incompleteApproval) {
-        return NextResponse.json(
+      const incomplete = (prior || []).find((p) => p.decision !== 'approved' || !p.signature_id);
+      if (incomplete) {
+        return json(
           {
-            error:
-              `This approval cannot proceed because ` +
-              `${incompleteApproval.approver_role.toUpperCase()} ` +
-              `has not completed their approval and signature.`,
+            error: `This approval cannot proceed because ${ROLE_LABELS[incomplete.approver_role] || incomplete.approver_role} has not completed their approval and signature.`,
           },
-          { status: 409 }
+          409
         );
       }
     }
 
+    // ── 3. Signatures ──────────────────────────────────────────────────────
     let signatureId = null;
-
-    // --------------------------------------------------
-    // 3. Save signature
-    // --------------------------------------------------
+    let requisitionSignatureId = null;
 
     if (decision === 'approved') {
-      const path =
-        `${approval.booking_id}/` +
-        `${approval.approver_role}-${Date.now()}.png`;
-
-      let signatureBytes;
-
-      if (signatureSource === 'saved') {
-        // Copy the saved signature so this approval keeps its own
-        // image even if the approver later replaces or deletes it.
-        const { data: signer } = await admin
-          .from('users')
-          .select('saved_signature_path')
-          .eq('id', user.id)
-          .single();
-
-        if (!signer?.saved_signature_path) {
-          return NextResponse.json(
-            {
-              error:
-                'You have no saved signature. Upload one under My Signature, or sign by hand.',
-            },
-            { status: 400 }
-          );
+      const common = { userId: user.id, signerRole: approval.approver_role, folder: approval.booking_id, approvalId };
+      try {
+        ({ id: signatureId } = await storeSignature(admin, {
+          ...common,
+          choice: masterChoice,
+          name: `${approval.approver_role}`,
+        }));
+        if (isFinal) {
+          ({ id: requisitionSignatureId } = await storeSignature(admin, {
+            ...common,
+            choice: requisitionChoice,
+            name: `${approval.approver_role}-requisition`,
+          }));
         }
-
-        const { data: savedFile, error: downloadError } =
-          await admin.storage
-            .from('signatures')
-            .download(signer.saved_signature_path);
-
-        if (downloadError || !savedFile) {
-          throw downloadError || new Error('Saved signature could not be read.');
-        }
-
-        signatureBytes = Buffer.from(await savedFile.arrayBuffer());
-      } else {
-        signatureBytes = Buffer.from(
-          await signatureFile.arrayBuffer()
-        );
+      } catch (error) {
+        if (error instanceof SignatureError) return json({ error: error.message }, error.status);
+        throw error;
       }
-
-      const {
-        error: uploadError,
-      } = await admin.storage
-        .from('signatures')
-        .upload(
-          path,
-          signatureBytes,
-          {
-            contentType: 'image/png',
-          }
-        );
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      const {
-        data: signature,
-        error: sigInsertError,
-      } = await admin
-        .from('signatures')
-        .insert({
-          approval_id: approvalId,
-          signer_id: user.id,
-          signer_role: approval.approver_role,
-          storage_path: path,
-        })
-        .select()
-        .single();
-
-      if (sigInsertError) {
-        throw sigInsertError;
-      }
-
-      signatureId = signature.id;
     }
 
-    // --------------------------------------------------
-    // 4. Update approval
-    // --------------------------------------------------
-
-    const {
-      error: updateError,
-    } = await admin
+    // ── 4. Record the decision ─────────────────────────────────────────────
+    const { error: updateError } = await admin
       .from('approvals')
       .update({
         decision,
         comment,
         signature_id: signatureId,
         approver_id: user.id,
-        decided_at:
-          new Date().toISOString(),
+        decided_at: new Date().toISOString(),
       })
       .eq('id', approvalId);
+    if (updateError) throw updateError;
 
-    if (updateError) {
-      throw updateError;
+    if (requisitionSignatureId && requisitionRow?.id) {
+      const { error: reqSigError } = await admin
+        .from('requisitions')
+        .update({ welfare_signature_id: requisitionSignatureId })
+        .eq('id', requisitionRow.id);
+      // Before migration 05 the column doesn't exist: the PDF then reuses
+      // the master-list signature on the requisition page.
+      if (reqSigError && !isMissingSchema(reqSigError)) console.error('Requisition signature link failed:', reqSigError);
     }
 
-    const bookingId =
-      approval.booking_id;
+    const bookingId = approval.booking_id;
+    const booking = approval.bookings;
+    const fn = `"${booking.function_name || 'Your function'}"`;
+    const stageLabel = ROLE_LABELS[approval.approver_role] || 'An approver';
 
-    // --------------------------------------------------
-    // 5. Rejection
-    // --------------------------------------------------
-
+    // ── 5. Rejection ───────────────────────────────────────────────────────
     if (decision === 'rejected') {
-      const {
-        error: bookingRejectError,
-      } = await admin
+      const { error: rejectError } = await admin.from('bookings').update({ status: 'rejected' }).eq('id', bookingId);
+      if (rejectError) throw rejectError;
+
+      if (booking.club_patron_id) {
+        await admin.from('notifications').insert({
+          user_id: booking.club_patron_id,
+          booking_id: bookingId,
+          type: 'booking_rejected',
+          title: 'Request not approved',
+          message: `${stageLabel} did not approve ${fn}.${comment ? ` Reason: ${comment}` : ''}`,
+        });
+      }
+      return json({ status: 'rejected' });
+    }
+
+    // ── 6. Final approval: respond now, prepare documents in background ────
+    if (isFinal) {
+      const { error: approveError } = await admin
         .from('bookings')
-        .update({
-          status: 'rejected',
-        })
+        .update({ status: 'approved' })
         .eq('id', bookingId);
+      if (approveError) throw approveError;
 
-      if (bookingRejectError) {
-        throw bookingRejectError;
-      }
-
-      const {
-        data: booking,
-      } = await admin
+      // Mark "processing" before responding so any screen that checks right
+      // away sees the correct state.
+      const { error: statusError } = await admin
         .from('bookings')
-        .select(
-          'club_patron_id, function_name'
-        )
-        .eq('id', bookingId)
-        .single();
+        .update({ documents_status: 'processing', documents_error: null, documents_updated_at: new Date().toISOString() })
+        .eq('id', bookingId);
+      if (statusError && !isMissingSchema(statusError)) console.error('Documents status update failed:', statusError);
 
-      if (booking?.club_patron_id) {
-        await admin
-          .from('notifications')
-          .insert({
-            user_id:
-              booking.club_patron_id,
-            booking_id:
-              bookingId,
-            type:
-              'booking_rejected',
-            title: 'Request not approved',
-            message:
-              `${ROLE_LABELS[approval.approver_role] || 'An approver'} did not approve "${booking.function_name || 'your function'}".` +
-              (comment ? ` Reason: ${comment}` : ''),
-          });
-      }
+      runInBackground(`documents for ${bookingId}`, () => processApprovedDocuments(bookingId, { actorId: user.id }));
 
-      return NextResponse.json({
-        status: 'rejected',
+      return json({ status: 'approved', final: true, bookingId, documents: 'processing' });
+    }
+
+    // ── 7. Not final: tell the patron and the next approver ────────────────
+    const notifications = [];
+    if (booking.club_patron_id) {
+      notifications.push({
+        user_id: booking.club_patron_id,
+        booking_id: bookingId,
+        type: 'pending_approval',
+        title: `Signed by ${stageLabel}`,
+        message: `${fn} (${approval.sequence_order} of 5 signatures) has moved to the next approver.`,
       });
     }
 
-    // --------------------------------------------------
-    // 6. FINAL APPROVAL — WELFARE HEAD
-    // --------------------------------------------------
-
-    if (
-      approval.sequence_order === 5
-    ) {
-      const {
-        error: bookingApproveError,
-      } = await admin
-        .from('bookings')
-        .update({
-          status: 'approved',
-        })
-        .eq('id', bookingId);
-
-      if (bookingApproveError) {
-        throw bookingApproveError;
-      }
-
-      const {
-        data: booking,
-        error: bookingFetchError,
-      } = await admin
-        .from('bookings')
-        .select(
-          'club_patron_id, function_name'
-        )
-        .eq('id', bookingId)
-        .single();
-
-      if (bookingFetchError) {
-        throw bookingFetchError;
-      }
-
-      // --------------------------------------------------
-      // 7. PDF + EMAIL PROCESSING
-      // --------------------------------------------------
-      //
-      // The approval is already saved and the booking is
-      // already marked approved above, so a PDF/email failure
-      // does not undo the approval — the patron is notified
-      // instead.
-      //
-      // This runs before responding (a few seconds). Next 14
-      // has no after() API, and un-awaited work can be killed
-      // on serverless hosts such as Vercel once the response
-      // is sent.
-
-      const origin = request.nextUrl.origin;
-      const functionLabel = `"${booking.function_name || 'Your function'}"`;
-
-      const notifyPatron = async (type, title, message) => {
-        if (!booking?.club_patron_id) return;
-        const { error: notifyError } = await admin
-          .from('notifications')
-          .insert({
-            user_id: booking.club_patron_id,
-            booking_id: bookingId,
-            type,
-            title,
-            message,
-          });
-        if (notifyError) {
-          console.error('Failed to notify patron:', notifyError);
-        }
-      };
-
-      let processingSucceeded = false;
-
-      try {
-        const pdfResponse = await fetch(`${origin}/api/pdf/generate`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            // The PDF route only accepts welfare_head/admin sessions.
-            Cookie: request.headers.get('cookie') || '',
-          },
-          body: JSON.stringify({ bookingId, sendEmail: true }),
-          cache: 'no-store',
-        });
-
-        let pdfResult = {};
-        try {
-          pdfResult = await pdfResponse.json();
-        } catch {
-          pdfResult = {};
-        }
-
-        processingSucceeded =
-          pdfResponse.ok &&
-          pdfResult.status === 'success' &&
-          pdfResult.emailStatus === 'sent';
-
-        if (!processingSucceeded) {
-          console.error('PDF/email processing failed:', pdfResult);
-        }
-      } catch (error) {
-        console.error('PDF/email processing error:', error);
-      }
-
-      if (processingSucceeded) {
-        await notifyPatron(
-          'booking_approved',
-          'Fully approved',
-          `${functionLabel} has all five signatures. The signed PDF has been emailed to you and is ready to download.`
-        );
-      } else {
-        await notifyPatron(
-          'approval_processing_failed',
-          'Approved — PDF delayed',
-          `${functionLabel} is fully approved, but the signed PDF couldn't be created or emailed. The Student Welfare Office can resend it.`
-        );
-      }
-
-      // --------------------------------------------------
-      // 8. APPROVAL SUCCESS
-      // --------------------------------------------------
-
-      return NextResponse.json({
-        status: 'approved',
-        message: processingSucceeded
-          ? 'Approval successful. The approved PDF was generated and emailed to the patron.'
-          : 'Approval saved, but the PDF/email could not be completed. The patron has been notified.',
-        pdfStatus: processingSucceeded ? 'sent' : 'failed',
-        emailStatus: processingSucceeded ? 'sent' : 'failed',
-      });
-    }
-
-    // --------------------------------------------------
-    // 9. NON-FINAL APPROVAL
-    // --------------------------------------------------
-
-    const {
-      data: booking,
-    } = await admin
-      .from('bookings')
-      .select(
-        'club_patron_id, function_name'
-      )
-      .eq('id', bookingId)
-      .single();
-
-    if (booking?.club_patron_id) {
-      await admin
-        .from('notifications')
-        .insert({
-          user_id:
-            booking.club_patron_id,
-          booking_id:
-            bookingId,
-          type:
-            'pending_approval',
-          title: `Signed by ${ROLE_LABELS[approval.approver_role] || 'an approver'}`,
-          message:
-            `"${booking.function_name || 'Your function'}" (${approval.sequence_order} of 5 signatures) ` +
-            `has moved to the next approver.`,
-        });
-    }
-
-    // --------------------------------------------------
-    // 10. Notify next approver(s)
-    // --------------------------------------------------
-
-    const nextSequence =
-      approval.sequence_order + 1;
-
-    const {
-      data: nextApproval,
-    } = await admin
+    const { data: nextApproval } = await admin
       .from('approvals')
-      .select(
-        'approver_role'
-      )
-      .eq(
-        'booking_id',
-        bookingId
-      )
-      .eq(
-        'sequence_order',
-        nextSequence
-      )
+      .select('approver_role')
+      .eq('booking_id', bookingId)
+      .eq('sequence_order', approval.sequence_order + 1)
       .maybeSingle();
 
     if (nextApproval) {
-      const {
-        data: nextUsers,
-      } = await admin
-        .from('users')
-        .select('id')
-        .eq(
-          'role',
-          nextApproval.approver_role
-        );
-
-      if (
-        nextUsers &&
-        nextUsers.length > 0
-      ) {
-        const notifications =
-          nextUsers.map(
-            (u) => ({
-              user_id: u.id,
-              booking_id:
-                bookingId,
-              type:
-                'pending_approval',
-              title: 'New request in your queue',
-              message:
-                `"${booking.function_name || 'A club function'}" is ready for your signature ` +
-                `(signed by ${ROLE_LABELS[approval.approver_role] || 'the previous approver'}).`,
-            })
-          );
-
-        await admin
-          .from('notifications')
-          .insert(
-            notifications
-          );
+      const { data: nextUsers } = await admin.from('users').select('id').eq('role', nextApproval.approver_role);
+      for (const u of nextUsers || []) {
+        notifications.push({
+          user_id: u.id,
+          booking_id: bookingId,
+          type: 'pending_approval',
+          title: 'New request in your queue',
+          message: `"${booking.function_name || 'A club function'}" is ready for your signature (signed by ${stageLabel}).`,
+        });
       }
     }
 
-    return NextResponse.json({
-      status: 'approved',
-    });
-  } catch (error) {
-    console.error(
-      'Error processing approval decision:',
-      error
-    );
+    if (notifications.length) {
+      const { error: notifyError } = await admin.from('notifications').insert(notifications);
+      if (notifyError) console.error('Notification insert failed:', notifyError);
+    }
 
-    return NextResponse.json(
-      {
-        error:
-          error?.message ||
-          'Internal server error',
-      },
-      { status: 500 }
-    );
+    return json({ status: 'approved' });
+  } catch (error) {
+    console.error('Error processing approval decision:', error);
+    return json({ error: error?.message || 'Internal server error' }, 500);
   }
 }

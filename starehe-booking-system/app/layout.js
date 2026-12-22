@@ -1,6 +1,7 @@
 import './globals.css';
 import localFont from 'next/font/local';
 import ToastProvider from '@/components/ui/ToastProvider';
+import NavTracker from '@/components/nav/NavTracker';
 
 // Fonts are stored in the project (app/fonts, Latin subset) and served by
 // our own site: no request to Google when a page loads, no render-blocking
@@ -36,6 +37,7 @@ export default function RootLayout({ children }) {
     <html lang="en" className={`${inter.variable} ${jakarta.variable} ${plexMono.variable}`}>
       <body>
         <ToastProvider />
+        <NavTracker />
         {children}
       </body>
     </html>

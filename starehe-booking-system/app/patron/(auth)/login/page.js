@@ -26,6 +26,7 @@ const ROLE_REDIRECTS = {
   sm4: '/approvals/sm4',
   welfare_head: '/approvals/welfare',
   director: '/director',
+  kitchen: '/kitchen',
   admin: '/admin',
 };
 

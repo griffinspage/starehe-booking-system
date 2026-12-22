@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-const VALID_ROLES = ['club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'admin'];
+const VALID_ROLES = ['club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'kitchen', 'admin'];
 
 async function requireAdmin(supabase) {
   const {

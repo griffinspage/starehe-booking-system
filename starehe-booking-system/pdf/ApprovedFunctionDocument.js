@@ -1,34 +1,13 @@
 // pdf/ApprovedFunctionDocument.js
-// Server-only React-PDF template. Rendered inside app/api/pdf/generate/route.js
-// via @react-pdf/renderer's renderToBuffer — never imported into a Client Component.
+// Server-only React-PDF template: cover, master list (all five signatures)
+// and the requisition form (signed by the Head of Student Welfare).
+// Rendered by lib/documents.js — never imported into a Client Component.
 
-import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
+import { Document, Page, Text, View } from '@react-pdf/renderer';
 import { cellValue, normalizeColumns } from '@/utils/masterListColumns';
 import { formatTime12h, formatDate } from '@/utils/time';
-
-const styles = StyleSheet.create({
-  page: { padding: 40, fontSize: 10, fontFamily: 'Helvetica', color: '#1c2530' },
-  coverTitle: { fontSize: 22, fontWeight: 700, marginTop: 220, textAlign: 'center', color: '#11233d' },
-  coverSubtitle: { fontSize: 12, marginTop: 10, textAlign: 'center', color: '#5b6472' },
-  coverMeta: { position: 'absolute', bottom: 50, left: 40, right: 40, textAlign: 'center', fontSize: 9, color: '#8b93a0' },
-  sectionHeader: { fontSize: 14, fontWeight: 700, marginBottom: 10, color: '#11233d', borderBottom: '1 solid #e2e6ec', paddingBottom: 6 },
-  row: { flexDirection: 'row', marginBottom: 4 },
-  label: { width: 140, fontWeight: 700, color: '#5b6472' },
-  value: { flex: 1 },
-  table: { marginTop: 12, borderTop: '1 solid #e2e6ec', borderLeft: '1 solid #e2e6ec' },
-  tableRow: { flexDirection: 'row' },
-  tableHeaderCell: { flex: 1, padding: 5, borderRight: '1 solid #e2e6ec', borderBottom: '1 solid #e2e6ec', fontWeight: 700, backgroundColor: '#f4f6f9', fontSize: 8 },
-  tableCell: { flex: 1, padding: 5, borderRight: '1 solid #e2e6ec', borderBottom: '1 solid #e2e6ec', fontSize: 8 },
-  indexCell: { flex: 0, width: 24 },
-  checkGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8, marginBottom: 8 },
-  checkItem: { width: '25%', fontSize: 9, marginBottom: 4 },
-  signatureGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 20 },
-  signatureBox: { width: '33%', marginBottom: 16, paddingRight: 12 },
-  signatureImg: { width: 100, height: 40, marginBottom: 4 },
-  signatureLine: { borderTop: '1 solid #1c2530', paddingTop: 3, fontSize: 8 },
-  footer: { position: 'absolute', bottom: 25, left: 40, right: 40, textAlign: 'center', fontSize: 8, color: '#8b93a0' },
-  pageNumber: { position: 'absolute', bottom: 25, right: 40, fontSize: 8, color: '#8b93a0' },
-});
+import { styles, SignatureBox, PageNumber, Footer } from '@/pdf/shared';
+import RequisitionPage from '@/pdf/RequisitionPage';
 
 const ROLE_LABELS = {
   sm1: 'Senior Master 1',
@@ -38,26 +17,13 @@ const ROLE_LABELS = {
   welfare_head: 'Head of Student Welfare',
 };
 
-function SignatureBlocks({ approvals, signatureUrls }) {
-  return (
-    <View style={styles.signatureGrid}>
-      {approvals.map((a) => (
-        <View key={a.id} style={styles.signatureBox}>
-          {signatureUrls[a.id] ? (
-            <Image src={signatureUrls[a.id]} style={styles.signatureImg} />
-          ) : (
-            <View style={{ height: 40, marginBottom: 4 }} />
-          )}
-          <View style={styles.signatureLine}>
-            <Text>{ROLE_LABELS[a.approver_role]}</Text>
-            <Text>{a.decided_at ? new Date(a.decided_at).toLocaleDateString() : '—'}</Text>
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
+/**
+ * approvals:        approval rows in chain order
+ * signatureSrc:     approvalId → image source for the master list signatures
+ * stampSrc:         approvalId → stamp image, when the approver stamped
+ * requisitionSigner:{ src, name, date } — Welfare's signature on the requisition
+ * kitchen:          kitchen sign-off, or null (box left blank)
+ */
 export default function ApprovedFunctionDocument({
   schoolName,
   booking,
@@ -65,23 +31,16 @@ export default function ApprovedFunctionDocument({
   students,
   requisition,
   approvals,
-  signatureUrls,
+  signatureSrc = {},
+  stampSrc = {},
+  signerNames = {},
+  requisitionSigner,
+  kitchen = null,
 }) {
   const columns = normalizeColumns(masterList?.column_config);
 
-  const requisitionItems = [
-    ['needs_bus', 'Bus'],
-    ['needs_food', 'Food'],
-    ['needs_water', 'Water'],
-    ['needs_projector', 'Projector'],
-    ['needs_computer_lab', 'Computer Laboratory'],
-    ['needs_sound_system', 'Sound System'],
-    ['needs_microphone', 'Microphone'],
-    ['needs_other', 'Other'],
-  ].filter(([key]) => requisition?.[key]);
-
   return (
-    <Document>
+    <Document title={`Approved — ${masterList?.function_name || booking?.function_name || 'Club function'}`}>
       {/* Cover page */}
       <Page size="A4" style={styles.page}>
         <Text style={styles.coverTitle}>{masterList?.function_name || booking?.function_name}</Text>
@@ -95,8 +54,8 @@ export default function ApprovedFunctionDocument({
 
       {/* Master list */}
       <Page size="A4" style={styles.page}>
-        <Text style={styles.sectionHeader}>Master List</Text>
-        <View style={styles.row}><Text style={styles.label}>Function Name</Text><Text style={styles.value}>{masterList?.function_name}</Text></View>
+        <Text style={styles.eyebrow}>MASTER LIST</Text>
+        <Text style={styles.sectionHeader}>{masterList?.function_name || booking?.function_name}</Text>
         <View style={styles.row}><Text style={styles.label}>Club</Text><Text style={styles.value}>{masterList?.club_name}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Venue</Text><Text style={styles.value}>{masterList?.venue}</Text></View>
         <View style={styles.row}><Text style={styles.label}>Date / Departure</Text><Text style={styles.value}>{formatDate(masterList?.function_date, '')} · {formatTime12h(masterList?.departure_time || masterList?.function_time, '—')}</Text></View>
@@ -104,7 +63,7 @@ export default function ApprovedFunctionDocument({
         <View style={styles.row}><Text style={styles.label}>Purpose</Text><Text style={styles.value}>{masterList?.purpose}</Text></View>
 
         <View style={styles.table}>
-          <View style={styles.tableRow}>
+          <View style={styles.tableRow} fixed>
             <Text style={[styles.tableHeaderCell, styles.indexCell]}>#</Text>
             {columns.map((c) => (
               <Text key={c.key} style={styles.tableHeaderCell}>{c.label}</Text>
@@ -126,7 +85,7 @@ export default function ApprovedFunctionDocument({
                       style={[
                         styles.tableCell,
                         flagType ? { textDecoration: 'line-through' } : {},
-                        flagType === 'discipline' ? { fontWeight: 700 } : {},
+                        flagType === 'discipline' ? { fontFamily: 'Helvetica-Bold' } : {},
                       ]}
                     >
                       {value}
@@ -139,41 +98,33 @@ export default function ApprovedFunctionDocument({
           })}
         </View>
         <Text style={{ fontSize: 7, color: '#8b93a0', marginTop: 4 }}>
-          * Flagged — low academic performance &nbsp;&nbsp; ** Flagged — indiscipline. Flagged students are not permitted to attend.
+          * Flagged — low academic performance    ** Flagged — indiscipline. Flagged students are not permitted to attend.
         </Text>
 
-        <SignatureBlocks approvals={approvals} signatureUrls={signatureUrls} />
-        <Text style={styles.pageNumber} render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} fixed />
+        <View style={styles.signatureGrid}>
+          {(approvals || []).map((a) => (
+            <SignatureBox
+              key={a.id}
+              src={signatureSrc[a.id]}
+              stamp={stampSrc[a.id]}
+              role={ROLE_LABELS[a.approver_role] || a.approver_role}
+              name={signerNames[a.id]}
+              date={a.decided_at}
+            />
+          ))}
+        </View>
+        <Footer />
+        <PageNumber />
       </Page>
 
       {/* Requisition */}
-      <Page size="A4" style={styles.page}>
-        <Text style={styles.sectionHeader}>Requisition Form</Text>
-
-        <Text style={{ fontWeight: 700, marginBottom: 4 }}>Resources Needed</Text>
-        <View style={styles.checkGrid}>
-          {requisitionItems.map(([key, label]) => (
-            <Text key={key} style={styles.checkItem}>✓ {label}</Text>
-          ))}
-        </View>
-        {requisition?.other_description && (
-          <View style={styles.row}><Text style={styles.label}>Other</Text><Text style={styles.value}>{requisition.other_description}</Text></View>
-        )}
-
-        <View style={styles.row}><Text style={styles.label}>Requirements</Text><Text style={styles.value}>{requisition?.requirements_description}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Number of Students</Text><Text style={styles.value}>{requisition?.estimated_students}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Departure Time</Text><Text style={styles.value}>{formatTime12h(requisition?.departure_time, '—')}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Return Time</Text><Text style={styles.value}>{formatTime12h(requisition?.return_time, '—')}</Text></View>
-        <View style={styles.row}><Text style={styles.label}>Special Notes</Text><Text style={styles.value}>{requisition?.special_notes}</Text></View>
-
-        <SignatureBlocks
-          approvals={approvals.filter((a) => a.approver_role === 'welfare_head')}
-          signatureUrls={signatureUrls}
-        />
-
-        <Text style={styles.footer}>Generated by the Starehe Booking Management System · Student Welfare Office</Text>
-        <Text style={styles.pageNumber} render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} fixed />
-      </Page>
+      <RequisitionPage
+        booking={booking}
+        masterList={masterList}
+        requisition={requisition}
+        welfare={requisitionSigner}
+        kitchen={kitchen}
+      />
     </Document>
   );
 }

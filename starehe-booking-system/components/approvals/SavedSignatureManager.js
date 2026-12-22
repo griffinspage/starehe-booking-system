@@ -119,7 +119,7 @@ export default function SavedSignatureManager() {
       setCurrent(data);
       setEditing(false);
       resetDraft();
-      notify.success('Signature saved', 'You can now approve requests in one click.');
+      notify.success('Signature saved', 'You can now sign in one click.');
     } catch (err) {
       console.error(err);
       notify.network();
@@ -160,7 +160,7 @@ export default function SavedSignatureManager() {
           </div>
           <div>
             <h1 className="font-display text-2xl font-bold text-navy-900">My Signature</h1>
-            <p className="text-xs text-ink-muted">Save your signature once, then approve requests with a single click.</p>
+            <p className="text-xs text-ink-muted">Save your signature once, then sign with a single click.</p>
           </div>
         </div>
       </div>
@@ -352,7 +352,7 @@ export default function SavedSignatureManager() {
               <LuShieldCheck className="h-4 w-4 text-navy-600" /> Private and secure
             </p>
             <p className="text-xs leading-relaxed text-ink-muted">
-              Your signature is stored privately and is only applied when you choose it while approving a request.
+              Your signature is stored privately and is only applied when you choose it while signing.
               Each approval keeps its own copy, so replacing or removing it later never changes documents you have already
               signed.
             </p>

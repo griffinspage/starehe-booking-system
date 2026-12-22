@@ -4,7 +4,7 @@ import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import notify from '@/lib/notify';
-import { LuListChecks, LuSearch, LuDownload } from 'react-icons/lu';
+import { LuListChecks, LuSearch, LuDownload, LuLoaderCircle, LuChefHat } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
 import Select from '@/components/ui/Select';
@@ -78,12 +78,18 @@ export default function MyBookingsPage() {
     }
   }, [bookings, sort]);
 
-  async function downloadPdf(booking) {
-    if (!booking.pdf_path) {
-      notify.info('PDF not ready yet', 'It is created as soon as the Head of Student Welfare gives final approval.');
+  async function downloadPdf(booking, doc) {
+    const path = doc === 'kitchen' ? booking.kitchen_pdf_path : booking.pdf_path;
+    if (!path) {
+      notify.info(
+        'Not ready yet',
+        doc === 'kitchen'
+          ? 'It arrives as soon as the Kitchen Department clears your requisition.'
+          : 'It is created as soon as the Head of Student Welfare gives final approval.'
+      );
       return;
     }
-    const url = await fetchPdfUrl(booking.id);
+    const url = await fetchPdfUrl(booking.id, { doc });
     if (!url) {
       notify.error("Couldn't open the PDF", 'Please try again in a moment.');
       return;
@@ -157,14 +163,33 @@ export default function MyBookingsPage() {
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   {b.suspension ? <span className="badge-rejected">Suspended by Director</span> : <StatusBadge status={b.status} />}
+                  {['approved', 'completed'].includes(b.status) && !b.pdf_path && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                      {b.documents_status === 'failed' ? (
+                        'Signed documents delayed — the Student Welfare Office has been alerted'
+                      ) : (
+                        <>
+                          <LuLoaderCircle className="h-3.5 w-3.5 animate-spin" /> Preparing signed documents…
+                        </>
+                      )}
+                    </span>
+                  )}
                   {['approved', 'completed'].includes(b.status) && b.pdf_path && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <button
                         onClick={() => downloadPdf(b)}
                         className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface-muted"
                       >
-                        <LuDownload className="h-3.5 w-3.5" /> PDF
+                        <LuDownload className="h-3.5 w-3.5" /> Signed documents
                       </button>
+                      {b.kitchen_pdf_path && (
+                        <button
+                          onClick={() => downloadPdf(b, 'kitchen')}
+                          className="flex items-center gap-1.5 rounded-lg border border-brand-100 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand-100"
+                        >
+                          <LuChefHat className="h-3.5 w-3.5" /> Kitchen-signed requisition
+                        </button>
+                      )}
                       <ShareButtonAsync booking={b} getPdfUrl={getPdfUrl} />
                     </div>
                   )}
@@ -180,10 +205,11 @@ export default function MyBookingsPage() {
 
 // The documents bucket is private: signed links come from the server route,
 // which checks the booking belongs to the logged-in patron.
-async function fetchPdfUrl(bookingId, { share = false } = {}) {
+async function fetchPdfUrl(bookingId, { share = false, doc } = {}) {
   try {
     const params = new URLSearchParams({ bookingId });
     if (share) params.set('share', '1');
+    if (doc === 'kitchen') params.set('doc', 'kitchen');
     const res = await fetch(`/api/pdf/download?${params}`);
     if (!res.ok) return null;
     const data = await res.json();

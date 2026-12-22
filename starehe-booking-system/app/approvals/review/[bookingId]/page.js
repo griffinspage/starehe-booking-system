@@ -2,17 +2,26 @@
 
 import { peekCached, fetchCached } from '@/lib/clientCache';
 import { useCallback, useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import notify from '@/lib/notify';
-import { LuArrowLeft } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import StatusBadge from '@/components/ui/StatusBadge';
 import BrandLoader from '@/components/brand/BrandLoader';
 import BookingDetails from '@/components/approvals/BookingDetails';
+import BackButton from '@/components/ui/BackButton';
+import { ROLE_TO_STAGE } from '@/utils/approvalStages';
+
+// Where Back goes when the page was opened directly (new tab, reload, email
+// link): the viewer's own list of bookings.
+function parentPageFor(role) {
+  if (ROLE_TO_STAGE[role]) return `/approvals/${ROLE_TO_STAGE[role]}/queue`;
+  if (role === 'director') return '/director/bookings';
+  if (role === 'admin') return '/admin';
+  return '/';
+}
 
 export default function ApprovalReviewPage() {
   const { bookingId } = useParams();
-  const router = useRouter();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [flaggingId, setFlaggingId] = useState(null);
@@ -71,8 +80,25 @@ export default function ApprovalReviewPage() {
     }
   }
 
-  if (loading) return <BrandLoader label="Loading booking" />;
-  if (!data) return <Card className="p-8 text-center text-sm text-ink-muted">Could not load this booking.</Card>;
+  const backHref = parentPageFor(data?.viewerRole);
+  const back = <BackButton href={backHref} className="mb-6" />;
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl">
+        {back}
+        <BrandLoader label="Loading booking" />
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-5xl">
+        {back}
+        <Card className="p-8 text-center text-sm text-ink-muted">Could not load this booking.</Card>
+      </div>
+    );
+  }
 
   const { booking, masterList } = data;
   // Flags can only change while the booking is still going through approval.
@@ -80,12 +106,7 @@ export default function ApprovalReviewPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <button
-        onClick={() => router.back()}
-        className="mb-6 flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"
-      >
-        <LuArrowLeft className="h-4 w-4" /> Back
-      </button>
+      {back}
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>

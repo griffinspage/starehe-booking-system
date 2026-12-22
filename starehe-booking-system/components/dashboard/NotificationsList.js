@@ -17,6 +17,8 @@ import {
   LuPlay,
   LuBan,
   LuArrowRight,
+  LuChefHat,
+  LuClipboardCheck,
 } from 'react-icons/lu';
 import Button from '@/components/ui/Button';
 import BrandLoader from '@/components/brand/BrandLoader';
@@ -30,11 +32,13 @@ const TYPE_META = {
   upcoming_event: { icon: LuCalendarDays, tone: 'text-night bg-surface-muted', title: 'Upcoming function' },
   resource_returned: { icon: LuCircleCheck, tone: 'text-brand bg-brand-50', title: 'Return recorded' },
   email_sent: { icon: LuMail, tone: 'text-night bg-surface-muted', title: 'Approval email sent' },
-  approval_processing_failed: { icon: LuTriangleAlert, tone: 'text-clay bg-gold-50', title: 'Approved — PDF delayed' },
+  approval_processing_failed: { icon: LuTriangleAlert, tone: 'text-clay bg-gold-50', title: 'Documents need attention' },
   booking_suspended: { icon: LuOctagonPause, tone: 'text-ember bg-ember-50', title: 'Suspended by Director' },
   booking_reinstated: { icon: LuPlay, tone: 'text-brand bg-brand-50', title: 'Suspension lifted' },
   club_suspended: { icon: LuBan, tone: 'text-ember bg-ember-50', title: 'Club suspended by the Director' },
   club_reinstated: { icon: LuPlay, tone: 'text-brand bg-brand-50', title: 'Club reinstated' },
+  kitchen_order: { icon: LuChefHat, tone: 'text-clay bg-gold-50', title: 'New requisition to clear' },
+  kitchen_cleared: { icon: LuClipboardCheck, tone: 'text-brand bg-brand-50', title: 'Kitchen cleared your requisition' },
 };
 const FALLBACK = { icon: LuBellRing, tone: 'text-night bg-surface-muted', title: 'Notification' };
 

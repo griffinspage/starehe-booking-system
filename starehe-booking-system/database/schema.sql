@@ -26,7 +26,7 @@ create table public.users (
   email text unique not null,
   full_name text not null,
   role text not null check (role in (
-    'teacher', 'club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'admin'
+    'teacher', 'club_patron', 'sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'kitchen', 'admin'
   )),
   club_name text,
   phone text,
@@ -788,3 +788,54 @@ create index if not exists inventory_logs_resource_idx     on public.inventory_l
 create index if not exists returns_booking_idx             on public.returns (booking_id);
 create index if not exists inventory_resource_idx          on public.inventory (resource_id);
 create index if not exists resources_type_status_idx       on public.resources (resource_type, status);
+
+-- =====================================================================
+-- SIGNED DOCUMENTS + KITCHEN DEPARTMENT (migration 2026-12-23_05)
+-- =====================================================================
+
+-- bookings: where the signed documents stand (lib/documents.js)
+alter table public.bookings add column if not exists documents_status text;
+alter table public.bookings add column if not exists documents_error text;
+alter table public.bookings add column if not exists documents_updated_at timestamptz;
+alter table public.bookings add column if not exists kitchen_pdf_path text;   -- requisition signed by the kitchen
+alter table public.bookings drop constraint if exists bookings_documents_status_check;
+alter table public.bookings add constraint bookings_documents_status_check
+  check (documents_status is null or documents_status in ('processing', 'ready', 'email_failed', 'failed'));
+
+-- the Head of Student Welfare signs the requisition separately from the master list
+alter table public.requisitions
+  add column if not exists welfare_signature_id uuid references public.signatures(id) on delete set null;
+
+-- one per approved booking: requisition + function details sent to the kitchen
+create table if not exists public.kitchen_orders (
+  id uuid primary key default uuid_generate_v4(),
+  booking_id uuid not null unique references public.bookings(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'cleared')),
+  sent_at timestamptz not null default now(),
+  cleared_at timestamptz,
+  cleared_by uuid references public.users(id) on delete set null,
+  signature_id uuid references public.signatures(id) on delete set null,
+  kitchen_note text check (kitchen_note is null or char_length(kitchen_note) <= 1000),
+  pdf_status text check (pdf_status is null or pdf_status in ('processing', 'ready', 'email_failed', 'failed')),
+  pdf_error text
+);
+create index if not exists kitchen_orders_status_idx on public.kitchen_orders (status, sent_at desc);
+alter table public.kitchen_orders enable row level security;   -- server (service role) only
+
+alter table public.notifications drop constraint if exists notifications_type_check;
+alter table public.notifications add constraint notifications_type_check check (type in (
+  'approval', 'booking', 'return', 'system',
+  'booking_approved', 'booking_rejected', 'pending_approval',
+  'upcoming_event', 'resource_returned', 'email_sent',
+  'approval_processing_failed',
+  'booking_suspended', 'booking_reinstated',
+  'club_suspended', 'club_reinstated',
+  'kitchen_order', 'kitchen_cleared'
+));
+
+-- =====================================================================
+-- SAVED STAMPS (migration 2026-12-23_06)
+-- =====================================================================
+alter table public.users add column if not exists saved_stamp_path text;          -- server-written
+alter table public.users add column if not exists saved_stamp_updated_at timestamptz;
+alter table public.signatures add column if not exists stamp_path text;          -- stamp copy applied with this signature

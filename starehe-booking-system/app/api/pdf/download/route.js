@@ -30,6 +30,8 @@ export async function GET(request) {
     // ?share=1 issues a longer-lived link for sending on WhatsApp, so
     // recipients can still open it after a few minutes.
     const isShareLink = searchParams.get('share') === '1';
+    // ?doc=kitchen → the requisition signed by the Kitchen Department
+    const isKitchenCopy = searchParams.get('doc') === 'kitchen';
 
     if (!bookingId) {
       return NextResponse.json(
@@ -45,7 +47,7 @@ export async function GET(request) {
 
     const { data: booking, error: bookingError } = await admin
       .from('bookings')
-      .select('id, club_patron_id, status, pdf_path')
+      .select('*')
       .eq('id', bookingId)
       .single();
 
@@ -69,9 +71,15 @@ export async function GET(request) {
     // --------------------------------------------------
     // 5. Make sure PDF exists
     // --------------------------------------------------
-    if (!booking.pdf_path) {
+    const documentPath = isKitchenCopy ? booking.kitchen_pdf_path : booking.pdf_path;
+
+    if (!documentPath) {
       return NextResponse.json(
-        { error: 'The approved PDF is not available yet.' },
+        {
+          error: isKitchenCopy
+            ? 'The kitchen-signed requisition is not available yet.'
+            : 'The approved PDF is not available yet.',
+        },
         { status: 404 }
       );
     }
@@ -94,7 +102,7 @@ export async function GET(request) {
       await admin.storage
         .from('documents')
         .createSignedUrl(
-          booking.pdf_path,
+          documentPath,
           isShareLink ? 60 * 60 * 24 * 7 : 60 * 5 // 7 days : 5 minutes
         );
 

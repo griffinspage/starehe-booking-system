@@ -17,6 +17,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
 import { APPROVAL_CHAIN } from '@/utils/approvalStages';
 
+// Approvers and the Kitchen Department can save a signature.
+const SIGNER_ROLES = [...APPROVAL_CHAIN, 'kitchen'];
+
 const MAX_BYTES = 512 * 1024;
 const MAX_WIDTH = 2000;
 const MAX_HEIGHT = 1000;
@@ -48,7 +51,7 @@ function publicShape({ hasSignature, url, updatedAt }) {
 }
 
 export async function GET() {
-  const auth = await requireRole(APPROVAL_CHAIN);
+  const auth = await requireRole(SIGNER_ROLES);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {
@@ -60,7 +63,7 @@ export async function GET() {
 }
 
 export async function POST(request) {
-  const auth = await requireRole(APPROVAL_CHAIN);
+  const auth = await requireRole(SIGNER_ROLES);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {
@@ -117,7 +120,7 @@ export async function POST(request) {
 }
 
 export async function DELETE() {
-  const auth = await requireRole(APPROVAL_CHAIN);
+  const auth = await requireRole(SIGNER_ROLES);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {

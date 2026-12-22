@@ -4,6 +4,7 @@
 //  - /approvals/**   requires the specific approver role matching the route segment (sm1→/approvals/sm1, etc.)
 //  - /admin/**       requires the admin role
 //  - /director/**    requires the director role
+//  - /kitchen/**     requires the kitchen role (Kitchen Department)
 // Also refreshes the Supabase auth cookie on every request so sessions don't silently expire.
 
 import { NextResponse } from 'next/server';
@@ -22,6 +23,7 @@ function getDashboard(role) {
     case 'sm4':          return '/approvals/sm4';
     case 'welfare_head': return '/approvals/welfare';
     case 'director':     return '/director';
+    case 'kitchen':      return '/kitchen';
     default:             return '/';
   }
 }
@@ -133,6 +135,11 @@ export async function middleware(request) {
 
   // ── Director pages ────────────────────────────────────────────────────────
   if (pathname.startsWith('/director') && role !== 'director') {
+    return NextResponse.redirect(new URL(getDashboard(role), request.url));
+  }
+
+  // ── Kitchen pages ─────────────────────────────────────────────────────────
+  if (pathname.startsWith('/kitchen') && role !== 'kitchen') {
     return NextResponse.redirect(new URL(getDashboard(role), request.url));
   }
 

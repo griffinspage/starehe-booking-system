@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import clsx from 'clsx';
-import { LuArrowLeft, LuArrowUpRight, LuZap } from 'react-icons/lu';
+import BackButton from '@/components/ui/BackButton';
+import { LuArrowUpRight, LuZap } from 'react-icons/lu';
 
 const POINTS = [
   'One sign-in for patrons, approvers and admin',
@@ -18,12 +19,7 @@ export default function AuthShell({ mode, title, subtitle, children, showTeacher
     <div className="flex min-h-screen bg-surface-muted">
       {/* Brand panel */}
       <aside className="relative hidden w-[44%] max-w-xl flex-col justify-between bg-night p-12 text-white lg:flex">
-        <Link
-          href="/"
-          className="inline-flex w-fit items-center gap-2 text-xs font-semibold text-white/50 transition-colors hover:text-white"
-        >
-          <LuArrowLeft className="h-4 w-4" /> Back to home
-        </Link>
+        <BackButton href="/" label="Back to home" smart={false} variant="dark" />
 
         <div>
           <span className="flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-2.5">
@@ -53,9 +49,7 @@ export default function AuthShell({ mode, title, subtitle, children, showTeacher
               <Image src="/brand/starehe-crest.png" alt="Starehe crest" width={138} height={171} priority className="h-10 w-auto" />
               <span className="font-display text-sm font-semibold text-night">Starehe SBMS</span>
             </Link>
-            <Link href="/" className="text-xs font-semibold text-ink-muted hover:text-night">
-              Home
-            </Link>
+            <BackButton href="/" label="Home" smart={false} />
           </div>
 
           {mode && (

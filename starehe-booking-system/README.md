@@ -12,6 +12,7 @@ approval workflow for the Student Welfare Office.
 | `club_patron` | Self sign-up | Book club functions, fill Master List + Requisition, track status, download the approved PDF |
 | `sm1`–`sm4`, `welfare_head` | Created by admin | Review, flag students, sign and approve/reject in strict order |
 | `director` | Created by admin | Oversees every booking (not part of the chain), suspends/lifts bookings, suspends/reinstates clubs, booking reports by week/month/term/year |
+| `kitchen` | Created by admin | Kitchen Department: receives each approved requisition with the function details it needs (no student list), prepares, then clears and signs it |
 | `admin` | Created by admin | Users & roles, clubs, resources, returns/maintenance, inventory logs, reports |
 
 ## Workflows
@@ -35,13 +36,27 @@ resource of that type, creates an auto-approved booking, marks the resource
    queue, history, saved signature and notifications. The queue shows only
    submitted bookings whose earlier stages are all approved, as collapsed
    cards that expand into the full review. Approvers can flag students and
-   sign with a saved signature or by hand. A rejection at any stage rejects
+   sign with a saved signature or by hand, and press **Stamp** to add their
+   saved office stamp (Signature & Stamp page; each document keeps its own
+   copy in `signatures.stamp_path`, drawn over the signature on the PDF). A rejection at any stage rejects
    the booking.
-5. *Final approval* (Welfare Head) — booking becomes `approved`; a PDF (cover, master list, requisition, all signatures) is
-   generated into the private `documents` bucket and emailed to the patron.
-   This happens before the approval request returns (a few seconds); a
-   failure doesn't undo the approval. The patron is notified of success or
-   failure and can download or share (WhatsApp, 7-day link) the PDF.
+5. *Final approval* (Head of Student Welfare) — they sign **both** the master
+   list and the requisition form. The booking becomes `approved` and the
+   request returns immediately; `lib/documents.js` then, in the background
+   (`waitUntil`), at the same time:
+   - sends the requisition and function details to the Kitchen Department
+     (`kitchen_orders`), and
+   - builds the PDF (cover, master list with all five signatures, requisition
+     signed by Welfare) into the private `documents` bucket and emails it.
+   The outcome is recorded in `bookings.documents_status`
+   (`processing` → `ready` / `email_failed` / `failed`) with a plain-words
+   reason. The approver's screen follows it and reports the real result, with
+   Retry (also on History). A failure never undoes the approval.
+6. *Kitchen* (`/kitchen`) — sees students going, departure/return times,
+   venue, resources, special notes and the patron's contact, never the
+   student list. *Clear & sign* adds the kitchen's signature to the
+   requisition; the kitchen-signed copy is built and emailed to the patron in
+   the background and appears in their My Bookings.
 
 **Director** (`/director`) — sees every club function and where it is in the
 chain. *Suspending a booking* pauses it at once: it leaves every approver's
@@ -82,8 +97,12 @@ the resource into `maintenance` until an admin clears it.
   service-role client (`lib/supabase/admin.js`) after checking the caller.
 - `documents` and `signatures` buckets are private; PDFs are served through
   short-lived signed URLs from `api/pdf/download`.
-- `api/pdf/generate` and `api/email/send` only accept `welfare_head`/`admin`
-  sessions (the decide route forwards the Welfare Head's cookie).
+- `api/pdf/generate`, `api/email/send` and `api/documents/retry` only accept
+  `welfare_head`/`admin` (or `kitchen` for the kitchen copy). Document work
+  runs in-process (`lib/documents.js`), never by calling our own API over HTTP.
+- The kitchen has no RLS read access to bookings or master lists;
+  `kitchen_orders` is service-role only and `api/kitchen/*` returns just the
+  function details.
 
 ## Code map
 
@@ -93,8 +112,11 @@ the resource into `maintenance` until an admin clears it.
 - `middleware.js` — session refresh + role-based page protection
 - `utils/validation.js` — Zod schemas and `validateThreeDayRule()`
 - `app/api/**` — route handlers (see header comment in each file)
-- `pdf/ApprovedFunctionDocument.js` — PDF layout · `emails/` — SMTP transport
-  and templates
+- `pdf/` — PDF layouts (approved bundle, requisition) · `emails/` — SMTP
+  transport and templates
+- `lib/documents.js` — signed-document pipeline (kitchen hand-off, PDF, email,
+  status) · `lib/signatures.js` — storing signatures · `lib/kitchen.js` —
+  kitchen views
 - `components/approvals/` — approver portal UI · `lib/approvals.js` — queue logic
 - `utils/time.js` — 12-hour time helpers · `utils/masterListColumns.js` — column model
 - `lib/suspensions.js`, `lib/director.js`, `lib/directorBookings.js` — Director portal · `utils/periods.js` — report periods

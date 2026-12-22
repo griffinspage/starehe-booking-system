@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import notify from '@/lib/notify';
+import { watchDocuments } from '@/lib/documentsWatcher';
 import {
   LuCheck,
   LuX,
@@ -17,11 +18,13 @@ import {
   LuSend,
   LuSearch,
   LuRefreshCw,
-  LuExternalLink,
+  LuMaximize2,
   LuPenLine,
   LuHourglass,
   LuOctagonPause,
   LuArrowRight,
+  LuListChecks,
+  LuClipboardList,
 } from 'react-icons/lu';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -30,6 +33,7 @@ import Select from '@/components/ui/Select';
 import BrandLoader from '@/components/brand/BrandLoader';
 import BookingDetails from '@/components/approvals/BookingDetails';
 import SignatureChooser from '@/components/approvals/SignatureChooser';
+import StampButton from '@/components/approvals/StampButton';
 import StageProgress from '@/components/approvals/StageProgress';
 import { ROLE_LABELS, STAGE_TO_ROLE } from '@/utils/approvalStages';
 import { daysUntil, formatDate, formatDateTime, relativeDays, timeSince } from '@/utils/time';
@@ -65,6 +69,12 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(null);
   const chooserRef = useRef(null);
+  // The Head of Student Welfare signs the requisition form as well.
+  const requisitionChooserRef = useRef(null);
+  const signsRequisition = role === 'welfare_head';
+  // One-click stamps (one per document the approver signs)
+  const [stampMaster, setStampMaster] = useState(false);
+  const [stampRequisition, setStampRequisition] = useState(false);
   const days = daysUntil(item.functionDate);
   const urgent = days !== null && days <= 3;
   const panelId = `approval-panel-${item.approvalId}`;
@@ -76,11 +86,24 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
     }
 
     let signature = null;
+    let requisitionSignature = null;
     if (decision === 'approved') {
       signature = await chooserRef.current?.getSignature();
       if (!signature) {
-        notify.warning('Signature needed', 'Choose your saved signature or sign in the box before approving.');
+        notify.warning(
+          'Signature needed',
+          signsRequisition
+            ? 'Sign the master list: choose your saved signature or sign in the box.'
+            : 'Choose your saved signature or sign in the box before approving.'
+        );
         return;
+      }
+      if (signsRequisition) {
+        requisitionSignature = await requisitionChooserRef.current?.getSignature();
+        if (!requisitionSignature) {
+          notify.warning('Requisition signature needed', 'Sign the requisition form as well: choose your saved signature or sign in the box.');
+          return;
+        }
       }
     }
 
@@ -93,6 +116,14 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
       if (signature) {
         formData.append('signatureSource', signature.source);
         if (signature.source === 'drawn') formData.append('signature', signature.blob, 'signature.png');
+        if (stampMaster) formData.append('signatureStamp', '1');
+      }
+      if (requisitionSignature) {
+        formData.append('requisitionSignatureSource', requisitionSignature.source);
+        if (requisitionSignature.source === 'drawn') {
+          formData.append('requisitionSignature', requisitionSignature.blob, 'requisition-signature.png');
+        }
+        if (stampRequisition) formData.append('requisitionSignatureStamp', '1');
       }
 
       const res = await fetch('/api/approvals/decide', { method: 'POST', body: formData });
@@ -109,17 +140,13 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
         return;
       }
 
-      if (data.pdfStatus === 'failed') {
-        notify.warning(
-          'Approved — but the PDF needs attention',
-          data.message || "Your approval is saved, but the signed PDF couldn't be created or emailed. The patron has been told."
-        );
+      if (data.final) {
+        // Approval is saved. The documents go out in the background; the
+        // watcher reports the real outcome (and offers Retry if needed).
+        notify.success('Final approval recorded', `“${item.functionName}” is fully approved and signed.`);
+        watchDocuments({ bookingId: data.bookingId, kind: 'approved', functionName: item.functionName });
       } else if (decision === 'approved') {
-        if (role === 'welfare_head') {
-          notify.success('Final approval recorded', 'The signed PDF has been emailed to the patron.');
-        } else {
-          notify.success('Approved and signed', 'The request has moved to the next approver.');
-        }
+        notify.success('Approved and signed', 'The request has moved to the next approver.');
       } else {
         notify.success('Request rejected', 'The patron has been notified with your reason.');
       }
@@ -193,10 +220,9 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
             <p className="font-mono text-xs text-ink-faint">Booking #{item.bookingNumber}</p>
             <Link
               href={`/approvals/review/${item.bookingId}`}
-              target="_blank"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-600 hover:underline"
+              className="inline-flex items-center gap-1.5 rounded-full border border-navy-100 bg-white px-3 py-1 text-xs font-semibold text-navy-600 transition-colors hover:border-navy-200 hover:bg-navy-50"
             >
-              Open full page <LuExternalLink className="h-3.5 w-3.5" />
+              <LuMaximize2 className="h-3.5 w-3.5" /> Open full page
             </Link>
           </div>
 
@@ -224,10 +250,45 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                   rows={2}
                 />
 
-                <div className="mt-4">
-                  <p className="label">Signature (required to approve)</p>
-                  <SignatureChooser ref={chooserRef} saved={saved} signatureHref={signatureHref} />
-                </div>
+                {signsRequisition ? (
+                  <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                    <div className="rounded-lg border border-border p-3 sm:p-4">
+                      <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink">
+                        <LuListChecks className="h-4 w-4 text-navy-600" /> Sign the master list
+                      </p>
+                      <p className="mb-3 text-xs text-ink-muted">Appears with the four Senior Masters&apos; signatures.</p>
+                      <SignatureChooser ref={chooserRef} saved={saved} signatureHref={signatureHref} />
+                      <div className="mt-3">
+                        <StampButton stamp={saved?.stamp} stamped={stampMaster} onChange={setStampMaster} stampHref={signatureHref} />
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border p-3 sm:p-4">
+                      <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink">
+                        <LuClipboardList className="h-4 w-4 text-navy-600" /> Sign the requisition form
+                      </p>
+                      <p className="mb-3 text-xs text-ink-muted">Only you sign it. It then goes to the Kitchen Department.</p>
+                      <SignatureChooser ref={requisitionChooserRef} saved={saved} signatureHref={signatureHref} />
+                      <div className="mt-3">
+                        <StampButton stamp={saved?.stamp} stamped={stampRequisition} onChange={setStampRequisition} stampHref={signatureHref} />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4">
+                    <p className="label">Signature (required to approve)</p>
+                    <SignatureChooser ref={chooserRef} saved={saved} signatureHref={signatureHref} />
+                    <div className="mt-3">
+                      <StampButton stamp={saved?.stamp} stamped={stampMaster} onChange={setStampMaster} stampHref={signatureHref} />
+                    </div>
+                  </div>
+                )}
+
+                {signsRequisition && (
+                  <p className="mt-3 text-xs text-ink-muted">
+                    Approving sends the signed master list and requisition to the patron and the requisition to the kitchen at the
+                    same time. You can carry on working while they go out.
+                  </p>
+                )}
 
                 <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:justify-end">
                   <Button
@@ -248,7 +309,7 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                     disabled={submitting !== null}
                     onClick={() => decide('approved')}
                   >
-                    {submitting === 'approved' && role === 'welfare_head' ? 'Generating PDF…' : 'Approve & sign'}
+                    {signsRequisition ? 'Approve & sign both' : 'Approve & sign'}
                   </Button>
                 </div>
               </section>
@@ -303,9 +364,15 @@ export default function ApprovalQueue({ stage }) {
 
   const loadSaved = useCallback(async () => {
     try {
-      const res = await fetch('/api/approvals/signature', { cache: 'no-store' });
+      // Saved signature and saved stamp, side by side (stamp is optional).
+      const [res, stampRes] = await Promise.all([
+        fetch('/api/approvals/signature', { cache: 'no-store' }),
+        fetch('/api/approvals/stamp', { cache: 'no-store' }).catch(() => null),
+      ]);
       if (!res.ok) return;
-      setSaved(await res.json());
+      const signature = await res.json();
+      const stamp = stampRes?.ok ? await stampRes.json().catch(() => null) : null;
+      setSaved({ ...signature, stamp });
       savedFetchedAt.current = Date.now();
     } catch {
       /* signing by hand still works */
