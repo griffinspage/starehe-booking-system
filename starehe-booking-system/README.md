@@ -67,6 +67,12 @@ note on the patron's dashboard; the patron can still sign in but cannot create
 bookings or submit requisitions (API + database triggers). Term dates are saved
 once in `academic_terms` and reused by the reports.
 
+**Clear test data** (Admin → System) — removes every booking and everything
+attached to it (documents, approvals, kitchen orders, notifications, logs,
+suspensions, stored PDFs) in one transaction (`reset_test_data()`, migration
+07), keeps all accounts, saved signatures/stamps, clubs, resources and term
+dates, and restarts booking numbers. Requires typing CLEAR TEST DATA.
+
 **Returns** — the patron records the return and its condition. `damaged` puts
 the resource into `maintenance` until an admin clears it.
 

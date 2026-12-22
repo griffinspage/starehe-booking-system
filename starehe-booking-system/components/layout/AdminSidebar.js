@@ -8,6 +8,7 @@ import {
   LuChartColumn,
   LuUndo2,
   LuScrollText,
+  LuEraser,
 } from 'react-icons/lu';
 import PortalSidebar from '@/components/layout/PortalSidebar';
 
@@ -28,6 +29,10 @@ const SECTIONS = [
       { href: '/admin/reports', label: 'Reports', icon: LuChartColumn },
       { href: '/admin/logs', label: 'Activity Logs', icon: LuScrollText },
     ],
+  },
+  {
+    title: 'System',
+    items: [{ href: '/admin/reset', label: 'Clear test data', icon: LuEraser }],
   },
 ];
 
