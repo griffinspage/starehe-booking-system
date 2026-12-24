@@ -262,6 +262,6 @@ export async function POST(request) {
     return json({ status: 'approved' });
   } catch (error) {
     console.error('Error processing approval decision:', error);
-    return json({ error: error?.message || 'Internal server error' }, 500);
+    return json({ error: 'The decision could not be saved. Please try again.' }, 500);
   }
 }

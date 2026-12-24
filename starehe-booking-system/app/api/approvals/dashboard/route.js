@@ -30,7 +30,10 @@ export async function GET(request) {
 
   try {
     if (request.nextUrl.searchParams.get('summary') === '1') {
-      const [{ actionable }, unread] = await Promise.all([getRoleQueue(admin, role), unreadCount(user.id)]);
+      const [{ actionable }, unread] = await Promise.all([
+        getRoleQueue(admin, role, { details: false }),
+        unreadCount(user.id),
+      ]);
       return NextResponse.json({ pendingCount: actionable.length, unreadCount: unread });
     }
 
@@ -89,10 +92,26 @@ export async function GET(request) {
       .slice(0, 5);
 
     // Club names for the bookings listed on the dashboard
+    // (fetched together with the response-time inputs below: one round trip)
     const bookingIds = [...new Set([...recent.map((r) => r.booking_id), ...upcoming.map((b) => b.id)])];
-    const { data: lists } = bookingIds.length
-      ? await admin.from('master_lists').select('booking_id, club_name').in('booking_id', bookingIds)
-      : { data: [] };
+    const ids = recent.map((r) => r.booking_id);
+    const myOrder = ROLE_ORDER[role];
+    const none = Promise.resolve({ data: [] });
+    const [{ data: lists }, { data: prevRows }, { data: reqRows }] = await Promise.all([
+      bookingIds.length
+        ? admin.from('master_lists').select('booking_id, club_name').in('booking_id', bookingIds)
+        : none,
+      ids.length && myOrder > 1
+        ? admin
+            .from('approvals')
+            .select('booking_id, decided_at')
+            .in('booking_id', ids)
+            .eq('sequence_order', myOrder - 1)
+        : none,
+      ids.length
+        ? admin.from('requisitions').select('booking_id, submitted_at, updated_at').in('booking_id', ids)
+        : none,
+    ]);
     const clubOf = new Map((lists || []).map((l) => [l.booking_id, l.club_name]));
 
     // Average response time over the recent decisions: from when the booking
@@ -100,18 +119,6 @@ export async function GET(request) {
     // SM1) until this stage decided.
     let avgResponseHours = null;
     if (recent.length > 0) {
-      const ids = recent.map((r) => r.booking_id);
-      const myOrder = ROLE_ORDER[role];
-      const [{ data: prevRows }, { data: reqRows }] = await Promise.all([
-        myOrder > 1
-          ? admin
-              .from('approvals')
-              .select('booking_id, decided_at')
-              .in('booking_id', ids)
-              .eq('sequence_order', myOrder - 1)
-          : Promise.resolve({ data: [] }),
-        admin.from('requisitions').select('booking_id, submitted_at, updated_at').in('booking_id', ids),
-      ]);
       const prevAt = new Map((prevRows || []).map((p) => [p.booking_id, p.decided_at]));
       const reqAt = new Map((reqRows || []).map((r) => [r.booking_id, r.submitted_at || r.updated_at]));
 

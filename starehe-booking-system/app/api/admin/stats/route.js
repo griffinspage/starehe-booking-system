@@ -25,35 +25,43 @@ export async function GET() {
 
     const admin = createAdminClient();
 
+    // Bookings are COUNTED by the database (no rows downloaded). Downloading
+    // them was slow and stopped at 1,000 rows, so totals went wrong after that.
+    const countBookings = (status) => {
+      let q = admin.from('bookings').select('id', { count: 'exact', head: true });
+      if (status) q = q.eq('status', status);
+      return q;
+    };
+
     const [
       { count: totalUsers, error: usersError },
       { count: totalClubs, error: clubsError },
-      { data: bookings, error: bookingsError },
       { data: resources, error: resourcesError },
       { count: pendingReturns, error: maintenanceError },
+      ...bookingResults
     ] = await Promise.all([
-      admin.from('users').select('*', { count: 'exact', head: true }),
-      admin.from('club_patrons').select('*', { count: 'exact', head: true }),
-      admin.from('bookings').select('status'),
+      admin.from('users').select('id', { count: 'exact', head: true }),
+      admin.from('club_patrons').select('id', { count: 'exact', head: true }),
       admin.from('resources').select('resource_type, status'),
-      admin.from('resources').select('*', { count: 'exact', head: true }).eq('status', 'maintenance'),
+      admin.from('resources').select('id', { count: 'exact', head: true }).eq('status', 'maintenance'),
+      countBookings(null),
+      countBookings('pending'),
+      countBookings('approved'),
+      countBookings('rejected'),
+      countBookings('completed'),
     ]);
 
     // Surface the FIRST real Postgres/Supabase error instead of silently
     // treating missing/broken tables as "zero results".
-    const firstError = usersError || clubsError || bookingsError || resourcesError || maintenanceError;
+    const firstError =
+      usersError || clubsError || resourcesError || maintenanceError || bookingResults.find((r) => r.error)?.error;
     if (firstError) {
       console.error('Admin stats query error:', firstError);
       return NextResponse.json({ error: firstError.message }, { status: 500 });
     }
 
-    const bookingCounts = {
-      total: bookings?.length || 0,
-      pending: bookings?.filter((b) => b.status === 'pending').length || 0,
-      approved: bookings?.filter((b) => b.status === 'approved').length || 0,
-      rejected: bookings?.filter((b) => b.status === 'rejected').length || 0,
-      completed: bookings?.filter((b) => b.status === 'completed').length || 0,
-    };
+    const [total, pending, approved, rejected, completed] = bookingResults.map((r) => r.count || 0);
+    const bookingCounts = { total, pending, approved, rejected, completed };
 
     const resourceCounts = {
       total: resources?.length || 0,

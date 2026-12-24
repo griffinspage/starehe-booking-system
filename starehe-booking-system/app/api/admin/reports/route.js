@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchAll } from '@/lib/director';
 
 async function requireAdmin(supabase) {
   const {
@@ -34,10 +35,21 @@ export async function GET(request) {
   const since = new Date();
   since.setDate(since.getDate() - days);
 
-  const { data: bookings } = await admin
-    .from('bookings')
-    .select('status, booking_type, resource_type, created_at')
-    .gte('created_at', since.toISOString());
+  // Read in pages: a single read stops at 1,000 rows, which would quietly
+  // under-count the monthly/yearly charts.
+  let bookings;
+  try {
+    bookings = await fetchAll(() =>
+      admin
+        .from('bookings')
+        .select('status, booking_type, resource_type, created_at')
+        .gte('created_at', since.toISOString())
+        .order('created_at', { ascending: true })
+    );
+  } catch (error) {
+    console.error('Admin reports error:', error);
+    return NextResponse.json({ error: 'Could not load the report data.' }, { status: 500 });
+  }
 
   // 1. Status breakdown (for a pie chart)
   const statusBreakdown = ['pending', 'approved', 'rejected', 'completed', 'cancelled'].map((status) => ({

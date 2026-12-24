@@ -4,18 +4,24 @@
 import { z } from 'zod';
 import { passwordProblem } from '@/utils/passwordPolicy';
 
+// Max lengths stop oversized or junk submissions on this public (no sign-in) form.
 export const teacherBookingSchema = z.object({
-  teacherName: z.string().min(2, 'Enter the teacher\'s full name'),
-  department: z.string().min(2, 'Enter a department'),
-  email: z.string().email('Enter a valid email address'),
-  phoneNumber: z.string().min(10, 'Enter a valid phone number'),
+  teacherName: z.string().trim().min(2, 'Enter the teacher\'s full name').max(80, 'Name is too long'),
+  department: z.string().trim().min(2, 'Enter a department').max(80, 'Department is too long'),
+  email: z.string().trim().email('Enter a valid email address').max(120, 'Email is too long'),
+  phoneNumber: z
+    .string()
+    .trim()
+    .min(10, 'Enter a valid phone number')
+    .max(20, 'Enter a valid phone number')
+    .regex(/^[+\d][\d\s()-]+$/, 'Enter a valid phone number'),
   item: z.enum(['projector', 'computer_lab'], {
     errorMap: () => ({ message: 'Select a resource' }),
   }),
-  date: z.string().min(1, 'Select a date'),
-  time: z.string().min(1, 'Select a time, including AM or PM'),
-  purpose: z.string().min(5, 'Briefly describe the purpose'),
-  duration: z.string().min(1, 'Enter the expected duration'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a date'),
+  time: z.string().min(1, 'Select a time, including AM or PM').max(20, 'Select a valid time'),
+  purpose: z.string().trim().min(5, 'Briefly describe the purpose').max(500, 'Keep the purpose under 500 characters'),
+  duration: z.string().trim().min(1, 'Enter the expected duration').max(40, 'Keep the duration short'),
 });
 
 export const patronSignupSchema = z

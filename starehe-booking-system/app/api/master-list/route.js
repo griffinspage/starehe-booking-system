@@ -27,25 +27,19 @@ export async function GET(request) {
     .eq('id', bookingId)
     .single(),
 
+  // Students come back inside the same request (no second round trip)
   supabase
     .from('master_lists')
-    .select('*')
+    .select('*, master_list_students(*)')
     .eq('booking_id', bookingId)
+    .order('row_number', { ascending: true, referencedTable: 'master_list_students' })
     .maybeSingle(),
 ]);
 
-const booking = bookingResult.data;
-const masterList = masterResult.data;
-
-  let students = [];
-  if (masterList) {
-    const { data } = await supabase
-      .from('master_list_students')
-      .select('*')
-      .eq('master_list_id', masterList.id)
-      .order('row_number', { ascending: true });
-    students = data || [];
-  }
+  const booking = bookingResult.data;
+  const { master_list_students: nested, ...masterFields } = masterResult.data || {};
+  const masterList = masterResult.data ? masterFields : null;
+  const students = (nested || []).slice().sort((a, b) => (a.row_number ?? 0) - (b.row_number ?? 0));
 
   // The patron's own name, used to pre-fill "Teacher in Charge" on a new list
   let patronName = null;

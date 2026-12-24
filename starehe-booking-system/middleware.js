@@ -28,7 +28,33 @@ function getDashboard(role) {
   }
 }
 
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Blocks requests that change data when they come from another website
+ * (cross-site request forgery): a browser always says where a request came
+ * from, and it must be this site.
+ */
+function isCrossSiteWrite(request) {
+  if (!UNSAFE_METHODS.has(request.method)) return false;
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return true;
+  const origin = request.headers.get('origin');
+  if (!origin) return false; // not sent by a browser page
+  let originHost;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return true;
+  }
+  const hosts = [request.headers.get('x-forwarded-host'), request.headers.get('host'), request.nextUrl.host];
+  return !hosts.filter(Boolean).includes(originHost);
+}
+
 export async function middleware(request) {
+  if (request.nextUrl.pathname.startsWith('/api/') && isCrossSiteWrite(request)) {
+    return NextResponse.json({ error: 'This request was blocked for your security.' }, { status: 403 });
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -72,7 +98,7 @@ export async function middleware(request) {
     pathname.startsWith('/patron/reset-password') ||
     // Teacher bookings need no account (page + its API route)
     pathname.startsWith('/teacher-booking') ||
-    pathname.startsWith('/api/bookings/teacher');
+    pathname === '/api/bookings/teacher';
 
   // ── "Remember me" not ticked + browser was closed → end the session ──────
   // (lib/rememberMe.js sets these cookies at sign-in)

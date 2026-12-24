@@ -88,6 +88,6 @@ export async function POST(request) {
     return NextResponse.json({ status: 'cleared', bookingId: order.booking_id, documents: 'processing' });
   } catch (error) {
     console.error('Kitchen clear error:', error);
-    return NextResponse.json({ error: error?.message || 'Could not clear the requisition.' }, { status: 500 });
+    return NextResponse.json({ error: 'Could not clear the requisition. Please try again.' }, { status: 500 });
   }
 }

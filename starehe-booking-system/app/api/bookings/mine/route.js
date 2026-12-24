@@ -22,14 +22,22 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
 
     const status = searchParams.get('status');
-    const q = searchParams.get('q');
+    // Search text goes inside a PostgREST filter, so characters that have a
+    // meaning there (commas, brackets, wildcards, quotes…) are removed —
+    // otherwise a crafted search could change the filter itself.
+    const q = (searchParams.get('q') || '')
+      .slice(0, 80)
+      .replace(/[,()*%\\:"'`]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const STATUSES = ['pending', 'approved', 'rejected', 'completed', 'cancelled'];
 
     let query = supabase
       .from('bookings')
       .select('*')
       .eq('club_patron_id', user.id);
 
-    if (status && status !== 'all') {
+    if (status && STATUSES.includes(status)) {
       query = query.eq('status', status);
     }
 

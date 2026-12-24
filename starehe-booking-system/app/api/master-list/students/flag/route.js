@@ -87,7 +87,10 @@ export async function PATCH(request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('master-list/students/flag:', error);
+    return NextResponse.json({ error: 'Could not save the flag.' }, { status: 500 });
+  }
 
   return NextResponse.json({ student: data });
 }

@@ -25,7 +25,10 @@ export async function GET() {
     .not('resource_id', 'is', null)
     .order('booking_date', { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('inventory/mine:', error);
+    return NextResponse.json({ error: 'Could not load your resources.' }, { status: 500 });
+  }
 
   return NextResponse.json({ heldBookings: data || [] });
 }

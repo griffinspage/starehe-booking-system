@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import notify from '@/lib/notify';
@@ -17,6 +17,7 @@ import { teacherBookingSchema } from '@/utils/validation';
 export default function TeacherBookingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const trapRef = useRef(null); // hidden field only bots fill in
 
   const {
     register,
@@ -38,7 +39,7 @@ export default function TeacherBookingPage() {
       const res = await fetch('/api/bookings/teacher', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, website: trapRef.current?.value || '' }),
       });
       const data = await res.json();
 
@@ -99,6 +100,11 @@ export default function TeacherBookingPage() {
         </p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="card mt-6 space-y-5 p-6">
+          {/* Spam trap: invisible to people, filled in by bots */}
+          <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+            <label htmlFor="website">Website</label>
+            <input ref={trapRef} id="website" name="website" type="text" tabIndex={-1} autoComplete="off" />
+          </div>
           <Input
             id="teacherName"
             label="Teacher Name"

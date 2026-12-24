@@ -29,7 +29,11 @@ export async function GET(request) {
   try {
     let query = admin.from('kitchen_orders').select('*').eq('status', status);
     query = status === 'cleared' ? query.order('cleared_at', { ascending: false }).limit(200) : query.limit(500);
-    const { data: orders, error } = await query;
+    // The pending total is fetched at the same time, not afterwards
+    const [{ data: orders, error }, { count: pending }] = await Promise.all([
+      query,
+      admin.from('kitchen_orders').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    ]);
     if (error) {
       if (isMissingSchema(error)) return NextResponse.json({ items: [], counts: { pending: 0 }, setupNeeded: KITCHEN_SETUP_MESSAGE });
       throw error;
@@ -39,11 +43,6 @@ export async function GET(request) {
     if (status === 'pending') {
       items = items.sort((a, b) => String(a.functionDate || '9999').localeCompare(String(b.functionDate || '9999')));
     }
-
-    const { count: pending } = await admin
-      .from('kitchen_orders')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'pending');
 
     return NextResponse.json({ items, counts: { pending: pending || 0 } });
   } catch (error) {

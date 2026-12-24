@@ -103,12 +103,22 @@ the resource into `maintenance` until an admin clears it.
   service-role client (`lib/supabase/admin.js`) after checking the caller.
 - `documents` and `signatures` buckets are private; PDFs are served through
   short-lived signed URLs from `api/pdf/download`.
-- `api/pdf/generate`, `api/email/send` and `api/documents/retry` only accept
+- `api/pdf/generate` and `api/documents/retry` only accept
   `welfare_head`/`admin` (or `kitchen` for the kitchen copy). Document work
   runs in-process (`lib/documents.js`), never by calling our own API over HTTP.
 - The kitchen has no RLS read access to bookings or master lists;
   `kitchen_orders` is service-role only and `api/kitchen/*` returns just the
   function details.
+- Browser protections (`next.config.js`): a Content-Security-Policy, HSTS,
+  no framing (click-jacking), `nosniff`, a strict referrer policy, and image
+  resizing limited to this project's avatars.
+- `middleware.js` rejects data-changing API requests sent from other websites
+  (cross-site request forgery).
+- The public teacher form (`api/bookings/teacher`) is rate limited per
+  address, per email and overall, has a spam trap, strict input limits, and
+  claims resources atomically (`lib/rateLimit.js`).
+- Non-admin API errors return plain messages; database details stay in the
+  server log.
 
 ## Code map
 

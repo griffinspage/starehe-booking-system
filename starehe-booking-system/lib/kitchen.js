@@ -6,7 +6,7 @@
 // patron's contact and special notes. It never receives student names or
 // the master list itself.
 
-import { fetchAll } from '@/lib/director';
+import { studentCounts } from '@/lib/studentCounts';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 
 export const KITCHEN_SETUP_MESSAGE =
@@ -32,25 +32,16 @@ export async function describeOrders(admin, orders) {
   ]);
 
   const listIds = (lists || []).map((l) => l.id);
-  const studentRows = listIds.length
-    ? await fetchAll(() => admin.from('master_list_students').select('master_list_id, flag_type').in('master_list_id', listIds))
-    : [];
-  const counts = new Map();
-  for (const s of studentRows) {
-    const c = counts.get(s.master_list_id) || { total: 0, flagged: 0 };
-    c.total += 1;
-    if (s.flag_type) c.flagged += 1;
-    counts.set(s.master_list_id, c);
-  }
 
   const patronIds = [...new Set((bookings || []).map((b) => b.club_patron_id).filter(Boolean))];
   const peopleIds = [...new Set(orders.map((o) => o.cleared_by).filter(Boolean))];
-  const [{ data: patrons }, { data: people }, suspensions] = await Promise.all([
+  const [{ data: patrons }, { data: people }, suspensions, counts] = await Promise.all([
     patronIds.length
       ? admin.from('club_patrons').select('id, club_name, patron_name, phone_number').in('id', patronIds)
       : Promise.resolve({ data: [] }),
     peopleIds.length ? admin.from('users').select('id, full_name, email').in('id', peopleIds) : Promise.resolve({ data: [] }),
     activeBookingSuspensions(admin, bookingIds),
+    studentCounts(admin, listIds), // totals only — never student names
   ]);
 
   const byBooking = (rows) => new Map((rows || []).map((r) => [r.booking_id ?? r.id, r]));

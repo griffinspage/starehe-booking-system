@@ -21,7 +21,10 @@ export async function GET() {
     .order('resource_type', { ascending: true })
     .order('identifier', { ascending: true });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('inventory:', error);
+    return NextResponse.json({ error: 'Could not load the resources.' }, { status: 500 });
+  }
 
   return NextResponse.json({ resources: data || [] });
 }

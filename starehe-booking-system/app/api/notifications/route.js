@@ -22,7 +22,10 @@ export async function GET() {
     .order('created_at', { ascending: false })
     .limit(50);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('notifications:', error);
+    return NextResponse.json({ error: 'Could not load your notifications.' }, { status: 500 });
+  }
 
   return NextResponse.json({ notifications: data || [] });
 }
@@ -45,7 +48,10 @@ export async function PATCH(request) {
       .eq('user_id', user.id)
       .eq('is_read', false);
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+    console.error('notifications:', error);
+    return NextResponse.json({ error: 'Could not update your notifications.' }, { status: 500 });
+  }
     return NextResponse.json({ status: 'ok' });
   }
 
@@ -59,7 +65,10 @@ export async function PATCH(request) {
     .eq('id', notificationId)
     .eq('user_id', user.id);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('notifications:', error);
+    return NextResponse.json({ error: 'Could not update your notifications.' }, { status: 500 });
+  }
 
   return NextResponse.json({ status: 'ok' });
 }

@@ -5,6 +5,7 @@
 
 import { APPROVAL_CHAIN, ROLE_ORDER } from '@/utils/approvalStages';
 import { activeBookingSuspensions } from '@/lib/suspensions';
+import { studentCounts } from '@/lib/studentCounts';
 
 export const REQUISITION_ITEMS = [
   ['needs_bus', 'Bus'],
@@ -42,8 +43,11 @@ function groupBy(rows, key) {
  * listed separately by getSuspendedBookings) until the suspension is lifted.
  * A booking only enters the chain once the patron submits the requisition
  * (that is also when SM1 is notified), so drafts never reach approvers.
+ *
+ * Pass { details: false } when only the counts are needed (sidebar badge):
+ * the patron and student-count lookups for each card are then skipped.
  */
-export async function getRoleQueue(admin, role) {
+export async function getRoleQueue(admin, role, { details = true } = {}) {
   const myOrder = ROLE_ORDER[role];
 
   const { data: mine, error } = await admin
@@ -57,12 +61,13 @@ export async function getRoleQueue(admin, role) {
   if (error) throw error;
 
   const pendingRows = (mine || []).filter((a) => a.bookings && a.bookings.status === 'pending');
-  const suspensions = await activeBookingSuspensions(admin, pendingRows.map((a) => a.booking_id));
-  const open = pendingRows.filter((a) => !suspensions.has(a.booking_id));
-  const bookingIds = unique(open.map((a) => a.booking_id));
+  const bookingIds = unique(pendingRows.map((a) => a.booking_id));
   if (bookingIds.length === 0) return { actionable: [], upstream: [] };
 
-  const [chainRes, reqRes, mlRes] = await Promise.all([
+  // One round trip for everything the queue needs (suspensions included,
+  // instead of waiting for them first).
+  const [suspensions, chainRes, reqRes, mlRes] = await Promise.all([
+    activeBookingSuspensions(admin, bookingIds),
     admin
       .from('approvals')
       .select('booking_id, approver_role, sequence_order, decision, decided_at, comment')
@@ -84,6 +89,7 @@ export async function getRoleQueue(admin, role) {
   const actionableRows = [];
   const upstream = [];
 
+  const open = pendingRows.filter((a) => !suspensions.has(a.booking_id));
   for (const a of open) {
     const req = reqByBooking.get(a.booking_id);
     if (!req || req.status !== 'submitted') continue;
@@ -96,6 +102,8 @@ export async function getRoleQueue(admin, role) {
     else upstream.push(a);
   }
 
+  if (!details) return { actionable: actionableRows, upstream };
+
   // Extra detail only for the cards the approver will actually see.
   const patronIds = unique(actionableRows.map((a) => a.bookings.club_patron_id));
   const mlIds = unique(actionableRows.map((a) => mlByBooking.get(a.booking_id)?.id));
@@ -104,18 +112,9 @@ export async function getRoleQueue(admin, role) {
     patronIds.length
       ? admin.from('club_patrons').select('id, club_name, patron_name, phone_number').in('id', patronIds)
       : Promise.resolve({ data: [] }),
-    Promise.all(
-      mlIds.map(async (id) => {
-        const { count } = await admin
-          .from('master_list_students')
-          .select('id', { count: 'exact', head: true })
-          .eq('master_list_id', id);
-        return [id, count || 0];
-      })
-    ),
+    studentCounts(admin, mlIds), // one call for every card
   ]);
   const patronById = byKey(patronRes.data, 'id');
-  const countByMl = new Map(counts);
 
   const actionable = actionableRows.map((a) => {
     const b = a.bookings;
@@ -139,7 +138,7 @@ export async function getRoleQueue(admin, role) {
       functionDate: ml?.function_date || b.booking_date,
       departureTime: req.departure_time || ml?.departure_time || ml?.function_time || null,
       returnTime: req.return_time || null,
-      studentCount: ml ? countByMl.get(ml.id) ?? 0 : 0,
+      studentCount: ml ? counts.get(ml.id)?.total ?? 0 : 0,
       resources: REQUISITION_ITEMS.filter(([key]) => req[key]).map(([, label]) => label),
       submittedAt,
       // How long it has been sitting with this approver
