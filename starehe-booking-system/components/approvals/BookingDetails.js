@@ -16,6 +16,7 @@ import {
 import { formatDate, formatDateTime, formatTime12h, relativeDays, daysUntil } from '@/utils/time';
 import { cellValue, isAttendanceKey, normalizeColumns } from '@/utils/masterListColumns';
 import { ROLE_LABELS } from '@/utils/approvalStages';
+import { inputFields, isSimpleLayout, layoutOfMasterList, tableSections } from '@/utils/masterListTemplates';
 
 const REQUISITION_LABELS = [
   ['needs_bus', 'Bus'],
@@ -67,6 +68,36 @@ function Field({ label, children, wide }) {
       <dt className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{label}</dt>
       <dd className="mt-0.5 text-sm text-ink">{children || '—'}</dd>
     </div>
+  );
+}
+
+/** The chosen form template and what the patron typed into its own fields. */
+function TemplateFields({ masterList }) {
+  if (!masterList?.template_key) return null;
+  const layout = layoutOfMasterList(masterList);
+  const data = masterList.template_data || {};
+  const fields = isSimpleLayout(layout) ? [] : inputFields(layout).filter((f) => data.fields?.[f.key]);
+  const tables = tableSections(layout)
+    .map((t) => ({ t, rows: (data.tables?.[t.id] || []).filter((r) => t.columns.some((c) => r?.[c.key])) }))
+    .filter((x) => x.rows.length);
+  return (
+    <>
+      <Field label="Form">{layout.name}</Field>
+      {fields.map((f) => (
+        <Field key={f.key} label={f.label}>
+          {f.source === 'end_date' ? formatDate(data.fields[f.key]) : data.fields[f.key]}
+        </Field>
+      ))}
+      {tables.map(({ t, rows }) => (
+        <Field key={t.id} label={t.title} wide>
+          <ul className="space-y-0.5">
+            {rows.map((r, i) => (
+              <li key={i}>{t.columns.map((c) => r[c.key]).filter(Boolean).join(' · ')}</li>
+            ))}
+          </ul>
+        </Field>
+      ))}
+    </>
   );
 }
 
@@ -134,6 +165,7 @@ export default function BookingDetails({ data, onFlag, flaggingId }) {
           <Field label="Purpose" wide>
             {masterList?.purpose || booking.purpose}
           </Field>
+          <TemplateFields masterList={masterList} />
         </dl>
       </Section>
 

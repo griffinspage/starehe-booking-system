@@ -23,6 +23,7 @@ import React from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { waitUntil } from '@vercel/functions';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { templateHeaderImage } from '@/lib/masterListTemplates';
 import ApprovedFunctionDocument from '@/pdf/ApprovedFunctionDocument';
 import RequisitionDocument from '@/pdf/RequisitionDocument';
 import { getTransport } from '@/emails/transport';
@@ -201,9 +202,15 @@ async function kitchenSigner(admin, order) {
  * Kitchen Department, after the kitchen has signed it.
  */
 export async function buildApprovedPdf(admin, bundle, { includeRequisition = true } = {}) {
-  const names = await namesById(admin, bundle.approvals.map((a) => a.approver_id));
   const signed = bundle.approvals.filter((a) => a.signature_id);
-  const assets = await Promise.all(signed.map((a) => signatureAssets(admin, a.signature_id)));
+  const [names, assets, headerImage] = await Promise.all([
+    namesById(admin, bundle.approvals.map((a) => a.approver_id)),
+    Promise.all(signed.map((a) => signatureAssets(admin, a.signature_id))),
+    templateHeaderImage(admin, bundle.masterList, bundle.booking).catch((error) => {
+      console.error('Template header picture error:', error);
+      return null;
+    }),
+  ]);
   const signatureSrc = {};
   const stampSrc = {};
   const signerNames = {};
@@ -225,6 +232,7 @@ export async function buildApprovedPdf(admin, bundle, { includeRequisition = tru
       requisitionSigner: includeRequisition ? await welfareRequisitionSigner(admin, bundle, names) : null,
       kitchen: null,
       includeRequisition,
+      headerImage,
     })
   );
 }

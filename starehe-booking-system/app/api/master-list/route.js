@@ -7,7 +7,11 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { isMissingSchema } from '@/lib/documents';
+import { resolveTemplateSnapshot } from '@/lib/masterListTemplates';
 import { normalizeColumns } from '@/utils/masterListColumns';
+import { layoutOfMasterList, normalizeTemplateData } from '@/utils/masterListTemplates';
 import { realPatronName } from '@/utils/patronName';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -52,7 +56,10 @@ export async function GET(request) {
     patronName = realPatronName({ patronName: cp?.patron_name, fullName: u?.full_name, clubName: u?.club_name });
   }
 
-  return NextResponse.json({ booking: publicBooking(booking), masterList, students, patronName });
+  // The layout this list prints with (custom templates: the saved copy).
+  const layout = masterList?.template_key ? layoutOfMasterList(masterList) : null;
+
+  return NextResponse.json({ booking: publicBooking(booking), masterList, students, patronName, layout });
 }
 
 export async function POST(request) {
@@ -77,6 +84,8 @@ export async function POST(request) {
       teacherInCharge,
       purpose,
       columnConfig,
+      templateKey,
+      templateData,
       submit,
     } = body;
 
@@ -90,9 +99,20 @@ export async function POST(request) {
 
     const { data: existing } = await supabase
       .from('master_lists')
-      .select('id')
+      .select('*')
       .eq('booking_id', bookingId)
       .maybeSingle();
+
+    // Check the chosen form template before saving anything.
+    let snapshot = null;
+    if (templateKey) {
+      const resolved = await resolveTemplateSnapshot(supabase, templateKey, { currentKey: existing?.template_key });
+      if (resolved.error) {
+        if (resolved.cause) console.error('Template check error:', resolved.cause);
+        return NextResponse.json({ error: resolved.error }, { status: 400 });
+      }
+      snapshot = resolved.snapshot;
+    }
 
     const payload = {
       booking_id: bookingId,
@@ -123,7 +143,31 @@ export async function POST(request) {
       masterList = data;
     }
 
-    return NextResponse.json({ masterList }, { status: 200 });
+    // The template is written by the server only (row-level security above
+    // has already confirmed this is the patron's own list).
+    let templateSaved = true;
+    if (snapshot) {
+      const fields = {
+        template_key: snapshot.key,
+        template: snapshot,
+        template_data: normalizeTemplateData(layoutOfMasterList({ template: snapshot }), templateData),
+      };
+      const { error: templateError } = await createAdminClient()
+        .from('master_lists')
+        .update(fields)
+        .eq('id', masterList.id);
+      if (templateError) {
+        templateSaved = false;
+        console.error('Master list template save error:', templateError);
+        if (!isMissingSchema(templateError)) {
+          return NextResponse.json({ error: 'Could not save the form template.' }, { status: 500 });
+        }
+      } else {
+        masterList = { ...masterList, ...fields };
+      }
+    }
+
+    return NextResponse.json({ masterList, templateSaved }, { status: 200 });
   } catch (error) {
     console.error('Master list save error:', error);
     return NextResponse.json({ error: 'Could not save the master list.' }, { status: 500 });

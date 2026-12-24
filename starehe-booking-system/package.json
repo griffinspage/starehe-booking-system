@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@handsontable/react": "^14.4.0",
     "@hookform/resolvers": "^3.9.0",
     "@react-pdf/renderer": "^3.4.4",

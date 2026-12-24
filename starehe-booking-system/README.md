@@ -29,6 +29,22 @@ resource of that type, creates an auto-approved booking, marks the resource
    attending students. Patrons can rename, add, reorder and delete columns
    (Admission No. and Student Name are required); the layout is stored in
    `master_lists.column_config`, custom values in `master_list_students.extra`.
+   **Form templates** decide how the list prints: the *Starehe movement form*
+   (crest + school header, club/venue/event/dates, name · file no. · house ·
+   class · signature — the default for new lists), the *Kenya Music Festival
+   form* (region and school details, participants with boys/girls totals,
+   teachers in charge, classes, buses, certification), the *Simple list*
+   (older lists keep it), or a patron's own template. **Add a template**
+   takes a photo of a paper form: the patron marks the header, it is cleaned
+   on their device (`lib/cleanDocumentImage.js`: straightened, shadows and
+   paper tint removed, colours kept) and only that header picture is uploaded
+   (private `templates` bucket); fields and columns are then confirmed with
+   a live preview. With `ANTHROPIC_API_KEY` set, "Read the form for me" fills
+   them in from the photo (filled-in student details are ignored; the photo
+   is not stored). Templates are defined in `utils/masterListTemplates.js`;
+   each list keeps a copy of its layout (`master_lists.template`, server-
+   written) plus what was typed into it (`template_data`), and
+   `pdf/MasterListPage.js` prints it with the approval signatures.
 3. *Requisition* — resource checkboxes, requirements, return time, notes.
    Number of students and departure time are filled in from the master list
    (server-side). Submitting enters the approval chain and notifies all four
@@ -101,6 +117,8 @@ the resource into `maintenance` until an admin clears it.
    - `SUPABASE_SERVICE_ROLE_KEY` (server-only, never expose to the browser)
    - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
    - `NEXT_PUBLIC_SCHOOL_NAME` (optional)
+   - `ANTHROPIC_API_KEY` (optional, server-only) — switches on "Read the form
+     for me" when adding a master list template from a picture
 4. `npm run dev` → http://localhost:3000
 5. Sign up once, then in the SQL Editor promote that account to admin:
    `update public.users set role = 'admin' where email = '<your email>';`
@@ -151,6 +169,7 @@ the resource into `maintenance` until an admin clears it.
   kitchen views
 - `components/approvals/` — approver portal UI · `lib/approvals.js` — queue logic
 - `utils/time.js` — 12-hour time helpers · `utils/masterListColumns.js` — column model
+- `utils/masterListTemplates.js` — form templates · `components/forms/templates/` — picker, builder, preview
 - `lib/suspensions.js`, `lib/director.js`, `lib/directorBookings.js` — Director portal · `utils/periods.js` — report periods
 - `database/schema.sql` — full schema · `database/migrations/` — changes to
   apply to an existing database

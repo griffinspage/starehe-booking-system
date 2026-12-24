@@ -52,7 +52,8 @@ export default function Modal({ open, onClose, title, description, children, foo
           'relative w-full rounded-card bg-white shadow-card-hover ring-1 ring-border animate-fade-in-up',
           size === 'sm' && 'max-w-sm',
           size === 'md' && 'max-w-lg',
-          size === 'lg' && 'max-w-2xl'
+          size === 'lg' && 'max-w-2xl',
+          size === 'xl' && 'max-w-4xl'
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">

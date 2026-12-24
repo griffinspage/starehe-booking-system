@@ -1,9 +1,21 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense, useCallback } from 'react';
+import { useState, useEffect, useRef, Suspense, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import notify from '@/lib/notify';
-import { LuTable, LuPenLine } from 'react-icons/lu';
+import { confirmAction } from '@/lib/confirm';
+import { LuTable, LuPenLine, LuLayoutTemplate } from 'react-icons/lu';
+import TemplatePicker from '@/components/forms/templates/TemplatePicker';
+import TemplatePreview from '@/components/forms/templates/TemplatePreview';
+import TemplateDetailsCard from '@/components/forms/templates/TemplateDetailsCard';
+import {
+  BUILTIN_TEMPLATES,
+  DEFAULT_TEMPLATE_KEY,
+  SIMPLE_KEY,
+  getBuiltinTemplate,
+  initialTemplateData,
+} from '@/utils/masterListTemplates';
+
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
@@ -19,6 +31,8 @@ const MasterListGrid = dynamic(() => import('@/components/forms/MasterListGrid')
   ssr: false,
   loading: () => <BrandLoader variant="inline" label="Loading the student list" />,
 });
+// The template builder (photo clean-up) loads only when it is opened.
+const AddTemplateModal = dynamic(() => import('@/components/forms/templates/AddTemplateModal'), { ssr: false });
 import ColumnManager from '@/components/forms/ColumnManager';
 import {
   MAX_COLUMNS,
@@ -66,6 +80,30 @@ function MasterListContent() {
   const [nameDialog, setNameDialog] = useState(null); // { mode: 'rename'|'insert', index, side?, value, error }
   const [deleteIndex, setDeleteIndex] = useState(null);
 
+  // Form template (how the master list looks when printed)
+  const [templateKey, setTemplateKey] = useState(DEFAULT_TEMPLATE_KEY);
+  const [templateData, setTemplateData] = useState({ fields: {}, tables: {} });
+  const [customTemplates, setCustomTemplates] = useState([]);
+  const [savedLayout, setSavedLayout] = useState(null); // copy kept by this list (custom templates)
+  const [aiReader, setAiReader] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewRows, setPreviewRows] = useState([]);
+
+  const templateOptions = useMemo(() => {
+    const builtins = BUILTIN_TEMPLATES.map((t) => ({ key: t.key, name: t.name, description: t.description, layout: t }));
+    const mine = customTemplates.map((t) => ({ ...t, custom: true }));
+    // A template this list uses that was later removed still shows here.
+    const missing =
+      savedLayout && savedLayout.key === templateKey && !getBuiltinTemplate(templateKey) && !mine.some((t) => t.key === templateKey)
+        ? [{ key: templateKey, name: savedLayout.name, description: 'Saved with this list.', layout: savedLayout, imageUrl: null }]
+        : [];
+    return [...builtins, ...mine, ...missing];
+  }, [customTemplates, savedLayout, templateKey]);
+
+  const currentOption = templateOptions.find((o) => o.key === templateKey) || templateOptions[0];
+  const layout = currentOption.layout;
+
   useEffect(() => {
     if (!bookingId) {
       setLoading(false);
@@ -74,22 +112,46 @@ function MasterListContent() {
 
     async function load() {
       try {
-        const res = await fetch(`/api/master-list?bookingId=${encodeURIComponent(bookingId)}`);
+        const [res, templatesRes] = await Promise.all([
+          fetch(`/api/master-list?bookingId=${encodeURIComponent(bookingId)}`),
+          fetch('/api/master-list/templates').catch(() => null),
+        ]);
         const data = await res.json();
+        const templates = templatesRes?.ok ? await templatesRes.json() : { custom: [] };
+        setCustomTemplates(templates.custom || []);
+        setAiReader(!!templates.aiReader);
+
+        const ml = data.masterList;
+        const teacherInCharge = ml?.teacher_in_charge || data.patronName || '';
+        const functionDate = ml?.function_date || data.booking?.booking_date || '';
 
         if (data.booking) {
-          const ml = data.masterList;
           setHeader({
             functionName: ml?.function_name || data.booking.function_name || '',
             clubName: ml?.club_name || '',
             venue: ml?.venue || data.booking.venue || '',
-            functionDate: ml?.function_date || data.booking.booking_date || '',
+            functionDate,
             departureTime: (ml?.departure_time || ml?.function_time || '').slice(0, 5),
-            teacherInCharge: ml?.teacher_in_charge || data.patronName || '',
+            teacherInCharge,
             purpose: ml?.purpose || data.booking.purpose || '',
           });
         }
-        if (data.masterList?.column_config) setColumns(normalizeColumns(data.masterList.column_config));
+
+        // Which template: the saved one; lists made before templates → simple;
+        // a brand-new list starts on the Starehe movement form.
+        const key = ml?.template_key || (ml ? SIMPLE_KEY : DEFAULT_TEMPLATE_KEY);
+        const found =
+          getBuiltinTemplate(key) ||
+          (templates.custom || []).find((t) => t.key === key)?.layout ||
+          (data.layout?.key === key ? data.layout : null);
+        const startKey = found ? key : SIMPLE_KEY;
+        const startLayout = found || getBuiltinTemplate(SIMPLE_KEY);
+        if (data.layout && !getBuiltinTemplate(data.layout.key)) setSavedLayout(data.layout);
+        setTemplateKey(startKey);
+        setTemplateData(initialTemplateData(startLayout, ml?.template_data, { teacherInCharge, functionDate }));
+
+        if (ml?.column_config) setColumns(normalizeColumns(ml.column_config));
+        else setColumns(normalizeColumns(startLayout.columns));
         if (data.students?.length) setInitialRows(data.students.map(studentToRow));
       } catch (err) {
         console.error(err);
@@ -101,6 +163,84 @@ function MasterListContent() {
 
     load();
   }, [bookingId]);
+
+  // ── Template choice ──────────────────────────────────────────────────
+  function applyTemplate(option) {
+    const next = option.layout;
+    const nextColumns = normalizeColumns(next.columns);
+    const keep = new Set(nextColumns.map((c) => c.key));
+    for (const col of columns) if (!keep.has(col.key)) gridRef.current?.clearColumn(col.key);
+    setColumns(nextColumns);
+    setTemplateData((d) =>
+      initialTemplateData(next, d, { teacherInCharge: header.teacherInCharge, functionDate: header.functionDate })
+    );
+    setTemplateKey(option.key);
+  }
+
+  async function chooseTemplate(key, given = null) {
+    if (key === templateKey) return;
+    const option = given || templateOptions.find((o) => o.key === key);
+    if (!option) return;
+    const nextColumns = normalizeColumns(option.layout.columns);
+    const keep = new Set(nextColumns.map((c) => c.key));
+    const dropped = columns.filter((c) => !keep.has(c.key));
+    const hasStudents = (gridRef.current?.countFilled() ?? 0) > 0;
+    if (hasStudents && dropped.length > 0) {
+      const ok = await confirmAction({
+        title: `Switch to "${option.name}"?`,
+        message:
+          `The columns become: ${nextColumns.map((c) => c.label).join(', ')}. ` +
+          `Anything typed under ${dropped.map((c) => c.label).join(', ')} will be removed. ` +
+          'Student names and admission numbers are kept.',
+        confirmLabel: 'Switch form',
+      });
+      if (!ok) return;
+    }
+    applyTemplate(option);
+  }
+
+  async function removeTemplate(option) {
+    const ok = await confirmAction({
+      title: `Remove "${option.name}"?`,
+      message: 'It will no longer appear in your templates. Master lists that already use it keep printing with it.',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await fetch(`/api/master-list/templates?id=${encodeURIComponent(option.id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify.fromResponse(data, "Couldn't remove the template");
+        return;
+      }
+      if (option.key === templateKey) setSavedLayout(option.layout);
+      setCustomTemplates((list) => list.filter((t) => t.key !== option.key));
+      notify.success('Template removed');
+    } catch {
+      notify.network();
+    }
+  }
+
+  function openPreview() {
+    const rows = gridRef.current ? gridRef.current.getRows().filter((r) => rowHasContent(r, columns)) : [];
+    setPreviewRows(rows);
+    setPreviewOpen(true);
+  }
+
+  const previewValues = {
+    core: {
+      club_name: header.clubName,
+      function_name: header.functionName,
+      venue: header.venue,
+      function_date: header.functionDate,
+      departure_time: header.departureTime,
+      teacher_in_charge: header.teacherInCharge,
+      purpose: header.purpose,
+    },
+    data: templateData,
+    participants: previewRows.length,
+  };
 
   // ── Column operations ────────────────────────────────────────────────
   const requestRename = useCallback(
@@ -190,12 +330,15 @@ function MasterListContent() {
       const headerRes = await fetch('/api/master-list', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId, ...header, columnConfig: columns, submit }),
+        body: JSON.stringify({ bookingId, ...header, columnConfig: columns, templateKey, templateData, submit }),
       });
       const headerData = await headerRes.json();
       if (!headerRes.ok) {
         notify.fromResponse(headerData, "Couldn't save the master list details");
         return false;
+      }
+      if (headerData.templateSaved === false) {
+        notify.info('Form choice not saved yet', 'Your list was saved. The chosen form will be used once the system update is finished.');
       }
 
       const rowsRes = await fetch('/api/master-list/students', {
@@ -271,6 +414,26 @@ function MasterListContent() {
       </div>
 
       <Card className="mb-5">
+        <div className="mb-4 flex items-center gap-2">
+          <LuLayoutTemplate className="h-4 w-4 text-navy-600" />
+          <div>
+            <p className="text-sm font-semibold text-ink">Form template</p>
+            <p className="text-xs text-ink-faint">
+              Choose how the master list looks when printed. You can still change the columns below.
+            </p>
+          </div>
+        </div>
+        <TemplatePicker
+          options={templateOptions}
+          selectedKey={templateKey}
+          onSelect={chooseTemplate}
+          onAdd={() => setAddOpen(true)}
+          onRemove={removeTemplate}
+          onPreview={openPreview}
+        />
+      </Card>
+
+      <Card className="mb-5">
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <Input
             label="Function Name"
@@ -305,6 +468,8 @@ function MasterListContent() {
           <Textarea label="Purpose" value={header.purpose} onChange={(e) => setHeader({ ...header, purpose: e.target.value })} />
         </div>
       </Card>
+
+      <TemplateDetailsCard layout={layout} data={templateData} onChange={setTemplateData} />
 
       <Card className="mb-5 p-0">
         <MasterListGrid
@@ -345,6 +510,44 @@ function MasterListContent() {
           Continue to Requisition
         </Button>
       </div>
+
+      {/* How the printed form will look */}
+      <Modal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        size="xl"
+        title={`Preview — ${currentOption.name}`}
+        description="Approval signatures are added as each approver signs."
+      >
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <div className="min-w-[640px]">
+            <TemplatePreview
+              layout={layout}
+              columns={columns}
+              values={previewValues}
+              rows={previewRows.slice(0, 40)}
+              imageUrl={currentOption.imageUrl}
+            />
+          </div>
+        </div>
+        {previewRows.length > 40 && (
+          <p className="mt-2 text-xs text-ink-faint">Showing the first 40 of {previewRows.length} students.</p>
+        )}
+      </Modal>
+
+      {/* Add a template from a picture */}
+      {addOpen && (
+        <AddTemplateModal
+          open={addOpen}
+          aiReader={aiReader}
+          onClose={() => setAddOpen(false)}
+          onSaved={(template) => {
+            setCustomTemplates((list) => [template, ...list]);
+            setAddOpen(false);
+            chooseTemplate(template.key, { ...template, custom: true });
+          }}
+        />
+      )}
 
       {/* Full column editor */}
       <ColumnManager
