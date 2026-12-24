@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useImperativeHandle, forwardRef, useState } from 'react';
+import { useEffect, useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import SignatureCanvas from 'react-signature-canvas';
 import { LuEraser } from 'react-icons/lu';
 
@@ -11,10 +11,37 @@ const CanvasComponent = SignatureCanvas.default || SignatureCanvas;
  *   - isEmpty()   -> boolean
  *   - getBlob()   -> Promise<Blob|null> (PNG, ready to upload to Supabase Storage)
  *   - clear()     -> void
+ * onBegin()      -> called when the signer starts drawing
+ *
+ * The drawing is never lost when the window changes size (on phones and
+ * tablets this happens whenever the address bar slides in or out while
+ * scrolling): the library's clear-on-resize is off, and the canvas is only
+ * re-sized when its width really changes, with the strokes redrawn.
  */
-const SignaturePad = forwardRef(function SignaturePad(props, ref) {
+const SignaturePad = forwardRef(function SignaturePad({ onBegin }, ref) {
   const padRef = useRef(null);
   const [isEmpty, setIsEmpty] = useState(true);
+
+  useEffect(() => {
+    let lastWidth = padRef.current?.getCanvas()?.offsetWidth || 0;
+    function onResize() {
+      const pad = padRef.current;
+      const canvas = pad?.getCanvas();
+      if (!canvas) return;
+      const width = canvas.offsetWidth;
+      if (!width || width === lastWidth) return; // height-only change (scrolling) → keep as is
+      lastWidth = width;
+      const strokes = pad.toData();
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = width * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      canvas.getContext('2d').scale(ratio, ratio);
+      pad.clear();
+      if (strokes.length) pad.fromData(strokes);
+    }
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useImperativeHandle(ref, () => ({
     isEmpty() {
@@ -39,7 +66,9 @@ const SignaturePad = forwardRef(function SignaturePad(props, ref) {
         <CanvasComponent
           ref={padRef}
           penColor="#1c2530"
-          canvasProps={{ className: 'h-40 w-full' }}
+          clearOnResize={false}
+          canvasProps={{ className: 'h-40 w-full touch-none' }}
+          onBegin={() => onBegin?.()}
           onEnd={() => setIsEmpty(padRef.current?.isEmpty() ?? true)}
         />
       </div>

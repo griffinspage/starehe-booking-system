@@ -68,7 +68,9 @@ const SignatureChooser = forwardRef(function SignatureChooser({ saved, signature
         </div>
       ) : (
         <>
-          <SignaturePad ref={padRef} />
+          {/* Once drawing starts, stay on "Sign by hand" even if the saved
+              signature finishes loading afterwards. */}
+          <SignaturePad ref={padRef} onBegin={() => setChoice((c) => c ?? 'drawn')} />
           {!hasSaved && signatureHref && (
             <p className="flex items-center gap-1.5 text-xs text-ink-muted">
               <LuSparkles className="h-3.5 w-3.5 text-gold-600" />
