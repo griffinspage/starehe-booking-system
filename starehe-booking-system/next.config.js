@@ -22,7 +22,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${SUPABASE_HOST ? `https://${SUPABASE_HOST}` : 'https://*.supabase.co'}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${supabaseOrigins}`,
+  `connect-src 'self' data: blob: ${supabaseOrigins}`, // data:/blob: = in-page image conversions
   "frame-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",

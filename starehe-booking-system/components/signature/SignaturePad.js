@@ -22,9 +22,10 @@ const SignaturePad = forwardRef(function SignaturePad(props, ref) {
     },
     async getBlob() {
       if (!padRef.current || padRef.current.isEmpty()) return null;
-      const dataUrl = padRef.current.getTrimmedCanvas().toDataURL('image/png');
-      const res = await fetch(dataUrl);
-      return res.blob();
+      // Straight from the canvas — no fetch() of a data: URL, which the
+      // site's Content-Security-Policy (connect-src) would block.
+      const canvas = padRef.current.getTrimmedCanvas();
+      return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || null), 'image/png'));
     },
     clear() {
       padRef.current?.clear();
