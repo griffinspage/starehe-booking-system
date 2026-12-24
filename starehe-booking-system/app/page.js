@@ -45,7 +45,7 @@ const AUDIENCES = [
   {
     icon: LuShieldCheck,
     tile: 'bg-night text-white',
-    title: 'Senior Masters & Welfare',
+    title: 'Senior Masters, Welfare & Principal',
     text: 'Work through a queue of requests, flag students, and approve with a saved signature in one click.',
     links: [{ href: '/patron/login', label: 'Sign in' }],
   },
@@ -166,6 +166,7 @@ export default function LandingPage() {
                                 )}
                               </span>
                             ))}
+                            <span className="text-[10.5px] text-white/50">+ Principal, when the patron asks</span>
                           </div>
                         )}
                       </div>

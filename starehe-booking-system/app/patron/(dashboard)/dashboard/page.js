@@ -19,7 +19,7 @@ import DownloadApprovedPdf from '@/components/dashboard/DownloadApprovedPdf';
 import ClubSuspendedNotice from '@/components/dashboard/ClubSuspendedNotice';
 import { ownClubSuspension } from '@/lib/suspensions';
 import { realPatronName } from '@/utils/patronName';
-import { APPROVAL_CHAIN, listRoles, progressLine } from '@/utils/approvalStages';
+import { chainRoles, listRoles, progressLine } from '@/utils/approvalStages';
 import StageProgress from '@/components/approvals/StageProgress';
 import LiveRefresh from '@/components/nav/LiveRefresh';
 import { formatDate } from '@/utils/time';
@@ -121,8 +121,9 @@ export default async function DashboardPage() {
   const reqByBooking = byBooking(requisitions);
 
   function chainFor(bookingId) {
-    return APPROVAL_CHAIN.map((role) => {
-      const row = approvals.find((a) => a.booking_id === bookingId && a.approver_role === role);
+    const rows = approvals.filter((a) => a.booking_id === bookingId);
+    return chainRoles(rows).map((role) => {
+      const row = rows.find((a) => a.approver_role === role);
       return { role, decision: row?.decision || 'pending' };
     });
   }
@@ -286,7 +287,7 @@ export default async function DashboardPage() {
                         <span className="mt-0.5 block text-ink-faint">Signed by {listRoles(b.signedBy)}</span>
                       )}
                     </span>
-                    <span className="font-medium text-ink-faint">{b.signed} of {APPROVAL_CHAIN.length} signed</span>
+                    <span className="font-medium text-ink-faint">{b.signed} of {b.chain.length} signed</span>
                   </div>
                 </li>
               ))}

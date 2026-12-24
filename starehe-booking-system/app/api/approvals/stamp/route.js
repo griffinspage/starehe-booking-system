@@ -14,10 +14,10 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
-import { APPROVAL_CHAIN } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES } from '@/utils/approvalStages';
 import { isMissingSchema } from '@/lib/documents';
 
-const SIGNER_ROLES = [...APPROVAL_CHAIN, 'kitchen'];
+const SIGNER_ROLES = [...ALL_APPROVER_ROLES, 'kitchen'];
 const MAX_BYTES = 768 * 1024;
 const MAX_SIDE = 2000;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

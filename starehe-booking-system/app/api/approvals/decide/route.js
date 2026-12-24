@@ -13,27 +13,40 @@ export const maxDuration = 60;
 //   welfareNote (optional, ≤500)  — Welfare's note to the patron, printed on
 //       the requisition the patron receives from the Kitchen Department
 //
-// On the final (Head of Student Welfare) approval the booking is marked
-// approved and the response returns immediately with documents:'processing'.
-// lib/documents.js then, in the background, sends the requisition to the
-// Kitchen Department, builds the signed PDF and emails it to the patron,
-// recording the exact outcome (GET /api/documents/status reads it).
+// When the Head of Student Welfare signs, the requisition goes to the
+// Kitchen Department straight away (in the background).
+// When EVERY stage of the booking has signed — Welfare, plus the Principal
+// on bookings where the patron asked for the Principal's approval — the
+// booking is marked approved and the response returns immediately with
+// documents:'processing'. lib/documents.js then builds the signed master
+// list and sends it to the patron, recording the exact outcome
+// (GET /api/documents/status reads it). Two last signatures landing at the
+// same moment can't both complete it (conditional update).
 //
 // Order rules come from utils/approvalStages.js (APPROVAL_MODE): in parallel
-// mode SM1–SM4 sign in any order and Welfare only after all four. After each
-// signature the patron and the approvers still to sign are told who signed.
+// mode SM1–SM4 sign in any order; Welfare and the Principal only after all
+// four, in either order. After each signature the patron and the approvers
+// still to sign are told who signed.
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 import { readSignatureChoice, storeSignature, SignatureError } from '@/lib/signatures';
-import { processApprovedDocuments, runInBackground, isMissingSchema } from '@/lib/documents';
 import {
-  APPROVAL_CHAIN,
+  processApprovedDocuments,
+  sendRequisitionToKitchen,
+  runInBackground,
+  isMissingSchema,
+} from '@/lib/documents';
+import {
+  FINAL_ROLE,
+  FINAL_ROLES,
+  PRINCIPAL_ROLE,
   ROLE_LABELS,
   SENIOR_MASTERS,
   canSign,
+  chainRoles,
   listRoles,
   prerequisitesFor,
   waitingOn,
@@ -79,8 +92,9 @@ export async function POST(request) {
       .single();
     if (approvalFetchError || !approval) return json({ error: 'Approval not found.' }, 404);
 
-    const isFinal = approval.approver_role === 'welfare_head';
-    if (decision === 'approved' && isFinal && !requisitionChoice.present) {
+    // The Head of Student Welfare also signs the requisition form.
+    const signsRequisition = approval.approver_role === FINAL_ROLE;
+    if (decision === 'approved' && signsRequisition && !requisitionChoice.present) {
       return json({ error: 'Sign the requisition form as well as the master list.' }, 400);
     }
 
@@ -112,6 +126,11 @@ export async function POST(request) {
         },
         409
       );
+    }
+
+    // The Principal's stage is sign-only: it approves, never rejects.
+    if (decision === 'rejected' && approval.approver_role === PRINCIPAL_ROLE) {
+      return json({ error: 'The Principal approves by signing; this stage has no rejection.' }, 400);
     }
 
     // ── 2A. The caller holds this stage's role ─────────────────────────────
@@ -162,7 +181,7 @@ export async function POST(request) {
           choice: masterChoice,
           name: `${approval.approver_role}`,
         }));
-        if (isFinal) {
+        if (signsRequisition) {
           ({ id: requisitionSignatureId } = await storeSignature(admin, {
             ...common,
             choice: requisitionChoice,
@@ -217,7 +236,7 @@ export async function POST(request) {
         .select('id, approver_role, decision, decided_at')
         .eq('booking_id', bookingId);
       if (error) throw error;
-      return APPROVAL_CHAIN.map((r) => {
+      return chainRoles(rows).map((r) => {
         const row = (rows || []).find((c) => c.approver_role === r);
         return { role: r, id: row?.id || '', decision: row?.decision || 'pending', decidedAt: row?.decided_at || '' };
       });
@@ -270,13 +289,19 @@ export async function POST(request) {
       return json({ status: 'rejected' });
     }
 
-    // ── 6. Final approval: respond now, prepare documents in background ────
-    if (isFinal) {
-      const { error: approveError } = await admin
+    // ── 6. Every stage has signed: respond now, documents in background ────
+    const chainNow = await loadChain();
+    const allSigned = chainNow.every((c) => c.decision === 'approved');
+    if (allSigned) {
+      // Only one request can move the booking to approved.
+      const { data: won, error: approveError } = await admin
         .from('bookings')
         .update({ status: 'approved' })
-        .eq('id', bookingId);
+        .eq('id', bookingId)
+        .eq('status', 'pending')
+        .select('id');
       if (approveError) throw approveError;
+      if (!won?.length) return json({ status: 'approved' }); // the other last signature is completing it
 
       // Mark "processing" before responding so any screen that checks right
       // away sees the correct state.
@@ -291,9 +316,19 @@ export async function POST(request) {
       return json({ status: 'approved', final: true, bookingId, documents: 'processing' });
     }
 
+    // ── 6B. Welfare signed but the Principal hasn't yet ────────────────────
+    // The requisition follows its normal route to the kitchen now; the signed
+    // master list waits for the Principal.
+    const principalPending = chainNow.some((c) => c.role === PRINCIPAL_ROLE && c.decision === 'pending');
+    if (signsRequisition && principalPending) {
+      runInBackground(`requisition to kitchen for ${bookingId}`, () =>
+        sendRequisitionToKitchen(bookingId, { actorId: user.id })
+      );
+    }
+
     // ── 7. Not final: tell the patron and the other approvers ──────────────
     try {
-      const chain = await loadChain();
+      const chain = chainNow;
       const myRole = approval.approver_role;
       const signedCount = chain.filter((c) => c.decision === 'approved').length;
       const smSigned = chain.filter((c) => SENIOR_MASTERS.includes(c.role) && c.decision === 'approved').length;
@@ -325,12 +360,16 @@ export async function POST(request) {
           : stillWaiting.length
             ? ` Still waiting for ${listRoles(stillWaiting, ROLE_LABELS)}.`
             : '';
+        const requisitionLine =
+          signsRequisition && principalPending
+            ? ' Your requisition form has gone to the Kitchen Department. The signed master list will come once the Principal signs.'
+            : '';
         notifications.push({
           user_id: booking.club_patron_id,
           booking_id: bookingId,
           type: 'pending_approval',
           title: `Signed by ${stageLabel}`,
-          message: `${fn}: ${signedCount} of ${APPROVAL_CHAIN.length} signatures.${next}`,
+          message: `${fn}: ${signedCount} of ${chain.length} signatures.${next}${requisitionLine}`,
         });
       }
 
@@ -346,12 +385,15 @@ export async function POST(request) {
           });
         } else {
           const others = stillWaiting.filter((r) => r !== u.role);
+          const progress = FINAL_ROLES.includes(myRole)
+            ? `${shortName}: every Senior Master has signed, and so has the ${stageLabel}.`
+            : `${shortName}: ${smSigned} of ${SENIOR_MASTERS.length} Senior Masters have signed.`;
           notifications.push({
             user_id: u.id,
             booking_id: bookingId,
             type: 'pending_approval',
             title: `${stageLabel} has signed`,
-            message: `${shortName}: ${smSigned} of ${SENIOR_MASTERS.length} Senior Masters have signed.${
+            message: `${progress}${
               others.length ? ` Also still waiting for ${listRoles(others, ROLE_LABELS)}.` : ' Only your signature is left.'
             }`,
           });
@@ -363,7 +405,7 @@ export async function POST(request) {
       console.error('Approval notifications failed:', error);
     }
 
-    return json({ status: 'approved' });
+    return json({ status: 'approved', requisitionSent: signsRequisition && principalPending });
   } catch (error) {
     console.error('Error processing approval decision:', error);
     return json({ error: 'The decision could not be saved. Please try again.' }, 500);

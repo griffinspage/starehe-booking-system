@@ -15,10 +15,10 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
-import { APPROVAL_CHAIN } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES } from '@/utils/approvalStages';
 
 // Approvers and the Kitchen Department can save a signature.
-const SIGNER_ROLES = [...APPROVAL_CHAIN, 'kitchen'];
+const SIGNER_ROLES = [...ALL_APPROVER_ROLES, 'kitchen'];
 
 const MAX_BYTES = 512 * 1024;
 const MAX_WIDTH = 2000;

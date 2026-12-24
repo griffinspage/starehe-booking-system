@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import notify from '@/lib/notify';
-import { LuTriangleAlert, LuProjector, LuBus, LuMonitor } from 'react-icons/lu';
+import { LuTriangleAlert, LuProjector, LuBus, LuMonitor, LuLandmark } from 'react-icons/lu';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
@@ -23,6 +23,8 @@ export default function BookResourcePage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [dateWarning, setDateWarning] = useState('');
+  // null = not answered yet (the patron must choose before submitting)
+  const [needsPrincipal, setNeedsPrincipal] = useState(null);
   const [clubStatus, setClubStatus] = useState({ loading: true, suspension: null });
 
   // A club suspended by the Director cannot book.
@@ -71,13 +73,17 @@ export default function BookResourcePage() {
       notify.warning('Too soon to book', message);
       return;
     }
+    if (needsPrincipal === null) {
+      notify.warning("Principal's approval", "Choose whether this function needs the Principal's approval.");
+      return;
+    }
 
     setSubmitting(true);
     try {
       const res = await fetch('/api/bookings/club-function', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, needsPrincipal }),
       });
       const data = await res.json();
 
@@ -194,6 +200,41 @@ export default function BookResourcePage() {
           error={errors.specialRequirements?.message}
           {...register('specialRequirements')}
         />
+
+        <fieldset>
+          <legend className="label flex items-center gap-1.5">
+            <LuLandmark className="h-4 w-4 text-navy-600" /> Does this function need the Principal&apos;s approval?
+          </legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup">
+            {[
+              [false, 'No', 'The four Senior Masters and the Head of Student Welfare sign it.'],
+              [true, 'Yes', 'The Principal also signs the master list, at the same time as the Head of Student Welfare.'],
+            ].map(([value, title, text]) => {
+              const active = needsPrincipal === value;
+              return (
+                <button
+                  key={title}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setNeedsPrincipal(value)}
+                  className={`rounded-lg border px-4 py-3 text-left transition-colors ${
+                    active ? 'border-navy-500 bg-navy-50 ring-2 ring-navy-100' : 'border-border hover:bg-surface-muted'
+                  }`}
+                >
+                  <span className={`block text-sm font-semibold ${active ? 'text-navy-600' : 'text-ink'}`}>{title}</span>
+                  <span className="mt-0.5 block text-xs text-ink-muted">{text}</span>
+                </button>
+              );
+            })}
+          </div>
+          {needsPrincipal && (
+            <p className="mt-2 text-xs text-ink-faint">
+              The requisition still goes to the Kitchen Department as soon as the Head of Student Welfare signs. You
+              receive the signed master list once the Principal has signed too.
+            </p>
+          )}
+        </fieldset>
 
         <Button type="submit" className="w-full" loading={submitting} disabled={isBlocked}>
           Submit

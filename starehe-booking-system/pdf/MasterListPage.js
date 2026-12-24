@@ -26,6 +26,7 @@ const ROLE_LABELS = {
   sm3: 'Senior Master 3',
   sm4: 'Senior Master 4',
   welfare_head: 'Head of Student Welfare',
+  principal: 'Principal',
 };
 
 const LINE = '#1f2937';

@@ -3,7 +3,7 @@
 // All reads use the service-role client — callers must have verified the
 // user's approver role first (see requireRole in lib/auth.js).
 
-import { APPROVAL_CHAIN, canSign, prerequisitesFor, waitingOn } from '@/utils/approvalStages';
+import { canSign, chainRoles, prerequisitesFor, waitingOn } from '@/utils/approvalStages';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 import { studentCounts } from '@/lib/studentCounts';
 
@@ -96,7 +96,7 @@ export async function getRoleQueue(admin, role, { details = true } = {}) {
     if (!req || req.status !== 'submitted') continue;
 
     const rows = chainByBooking.get(a.booking_id) || [];
-    const chain = APPROVAL_CHAIN.map((r) => ({ role: r, decision: rows.find((c) => c.approver_role === r)?.decision || 'pending' }));
+    const chain = chainRoles(rows).map((r) => ({ role: r, decision: rows.find((c) => c.approver_role === r)?.decision || 'pending' }));
 
     if (canSign(role, chain)) actionableRows.push(a);
     else upstream.push(a);
@@ -130,7 +130,7 @@ export async function getRoleQueue(admin, role, { details = true } = {}) {
       .map((c) => c.decided_at)
       .sort()
       .pop();
-    const steps = APPROVAL_CHAIN.map((r) => {
+    const steps = chainRoles(chain).map((r) => {
       const step = chain.find((c) => c.approver_role === r);
       return { role: r, decision: step?.decision || 'pending', decidedAt: step?.decided_at || null };
     });
@@ -208,7 +208,7 @@ export async function getSuspendedBookings(admin) {
         reason: s.reason,
         suspendedAt: s.suspendedAt,
         suspendedBy: s.suspendedBy,
-        chain: APPROVAL_CHAIN.map((r) => ({
+        chain: chainRoles(chain).map((r) => ({
           role: r,
           decision: chain.find((c) => c.approver_role === r)?.decision || 'pending',
         })),

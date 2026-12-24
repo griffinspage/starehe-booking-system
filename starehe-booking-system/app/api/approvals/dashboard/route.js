@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
 import { getRoleQueue, getSuspendedBookings } from '@/lib/approvals';
-import { APPROVAL_CHAIN, prerequisitesFor } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES, prerequisitesFor } from '@/utils/approvalStages';
 
 async function unreadCount(userId) {
   const supabase = await createClient(); // RLS: own notifications only
@@ -22,7 +22,7 @@ async function unreadCount(userId) {
 }
 
 export async function GET(request) {
-  const auth = await requireRole(APPROVAL_CHAIN);
+  const auth = await requireRole(ALL_APPROVER_ROLES);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { role, user } = auth;

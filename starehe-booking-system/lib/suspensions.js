@@ -6,7 +6,7 @@
 // A suspension row is "active" while lifted_at is NULL (the database allows
 // at most one active row per booking / club).
 
-import { APPROVAL_CHAIN } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES } from '@/utils/approvalStages';
 
 const unique = (list) => [...new Set((list || []).filter(Boolean))];
 
@@ -93,7 +93,7 @@ export async function ownClubSuspension(supabase, patronId) {
 
 /** Ids of every approver account (SM1–SM4 and the Welfare Head). */
 export async function approverUserIds(admin) {
-  const { data, error } = await admin.from('users').select('id').in('role', APPROVAL_CHAIN);
+  const { data, error } = await admin.from('users').select('id').in('role', ALL_APPROVER_ROLES);
   if (error) throw error;
   return (data || []).map((u) => u.id);
 }

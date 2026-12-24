@@ -37,6 +37,8 @@ export async function POST(request) {
     }
 
     const body = await request.json();
+    // The patron's choice: does this function also need the Principal's approval?
+    const needsPrincipal = body?.needsPrincipal === true;
 
     const parsed = bookResourceSchema.safeParse(body);
 
@@ -95,6 +97,7 @@ export async function POST(request) {
     } = await supabase
       .from('bookings')
       .insert({
+        ...(needsPrincipal ? { needs_principal: true } : {}),
         booking_type: 'club_function',
         club_patron_id: user.id,
         function_name: functionName,
@@ -112,6 +115,13 @@ export async function POST(request) {
       .single();
 
     if (bookingError) {
+      // Before migration 11 the column doesn't exist yet.
+      if (needsPrincipal && ['42703', 'PGRST204'].includes(bookingError.code)) {
+        return NextResponse.json(
+          { error: "Principal approval isn't available yet. Book without it, or try again later." },
+          { status: 503 }
+        );
+      }
       throw bookingError;
     }
 
@@ -135,13 +145,15 @@ export async function POST(request) {
       throw masterListError;
     }
 
-    // Seed the five-stage approval chain
+    // Seed the approval chain: the five standard stages, plus the
+    // Principal when the patron asked for the Principal's approval.
     const chain = [
       { role: 'sm1', order: 1 },
       { role: 'sm2', order: 2 },
       { role: 'sm3', order: 3 },
       { role: 'sm4', order: 4 },
       { role: 'welfare_head', order: 5 },
+      ...(needsPrincipal ? [{ role: 'principal', order: 6 }] : []),
     ];
 
     // Use the service-role client because approval records

@@ -4,7 +4,16 @@
 // URL segment ("stage") → role. Middleware already maps each role to
 // /approvals/<stage>, so these must stay in sync with middleware.js.
 
+// The stages every club function goes through.
 export const APPROVAL_CHAIN = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head'];
+
+// Optional stage: only on bookings where the patron asked for the
+// Principal's approval (bookings.needs_principal). The Principal is on the
+// same level as the Head of Student Welfare.
+export const PRINCIPAL_ROLE = 'principal';
+
+// Every role that can hold an approval (for role checks and portals).
+export const ALL_APPROVER_ROLES = [...APPROVAL_CHAIN, PRINCIPAL_ROLE];
 
 export const ROLE_LABELS = {
   sm1: 'Senior Master 1',
@@ -12,6 +21,7 @@ export const ROLE_LABELS = {
   sm3: 'Senior Master 3',
   sm4: 'Senior Master 4',
   welfare_head: 'Head of Student Welfare',
+  principal: 'Principal',
 };
 
 export const ROLE_SHORT = {
@@ -20,9 +30,10 @@ export const ROLE_SHORT = {
   sm3: 'SM3',
   sm4: 'SM4',
   welfare_head: 'Welfare',
+  principal: 'Principal',
 };
 
-export const ROLE_ORDER = { sm1: 1, sm2: 2, sm3: 3, sm4: 4, welfare_head: 5 };
+export const ROLE_ORDER = { sm1: 1, sm2: 2, sm3: 3, sm4: 4, welfare_head: 5, principal: 6 };
 
 export const STAGE_TO_ROLE = {
   sm1: 'sm1',
@@ -30,6 +41,7 @@ export const STAGE_TO_ROLE = {
   sm3: 'sm3',
   sm4: 'sm4',
   welfare: 'welfare_head',
+  principal: 'principal',
 };
 
 export const ROLE_TO_STAGE = Object.fromEntries(
@@ -46,15 +58,30 @@ export const ROLE_TO_STAGE = Object.fromEntries(
 export const APPROVAL_MODE = 'parallel';
 
 export const SENIOR_MASTERS = ['sm1', 'sm2', 'sm3', 'sm4'];
+// Signs the master list AND the requisition (which then goes to the kitchen).
 export const FINAL_ROLE = 'welfare_head';
+// Sign after the four Senior Masters, side by side, in any order.
+export const FINAL_ROLES = [FINAL_ROLE, PRINCIPAL_ROLE];
 
 /** Roles that must have approved before `role` may sign. */
 export function prerequisitesFor(role) {
   if (APPROVAL_MODE === 'sequential') {
+    if (role === PRINCIPAL_ROLE) return [...SENIOR_MASTERS]; // same level as Welfare
     const i = APPROVAL_CHAIN.indexOf(role);
     return i > 0 ? APPROVAL_CHAIN.slice(0, i) : [];
   }
-  return role === FINAL_ROLE ? SENIOR_MASTERS : [];
+  return FINAL_ROLES.includes(role) ? SENIOR_MASTERS : [];
+}
+
+/**
+ * The stages of one booking, in order, from its approval rows
+ * ([{ approver_role }] or [{ role }]). Bookings that asked for the
+ * Principal have a sixth row; with no rows, the standard five.
+ */
+export function chainRoles(rows) {
+  const present = new Set((rows || []).map((r) => r.approver_role ?? r.role));
+  const roles = ALL_APPROVER_ROLES.filter((r) => present.has(r));
+  return roles.length ? roles : [...APPROVAL_CHAIN];
 }
 
 /** True when every prerequisite of `role` has approved. chain: [{ role, decision }] */

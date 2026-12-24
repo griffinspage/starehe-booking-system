@@ -4,7 +4,8 @@ import { ROLE_SHORT, ROLE_LABELS, prerequisitesFor, waitingOn } from '@/utils/ap
 const STATE_TEXT = { done: 'signed', rejected: 'did not approve', current: 'can sign now', todo: 'not yet' };
 
 /**
- * Approval progress strip: SM1 SM2 SM3 SM4 → W.
+ * Approval progress strip: SM1 SM2 SM3 SM4 → W (and P, the Principal, when
+ * the patron asked for the Principal's approval — on the same level as W).
  * A connector is drawn only where one stage really waits for another (in
  * parallel mode just "Senior Masters → Welfare"; in sequential mode between
  * every stage). Stages that can sign right now are highlighted.
@@ -42,7 +43,7 @@ export default function StageProgress({ chain, current, compact = false }) {
               )}
             >
               {state === 'done' ? '✓ ' : ''}
-              {ROLE_SHORT[step.role].replace('Welfare', 'W')}
+              {ROLE_SHORT[step.role].replace('Welfare', 'W').replace('Principal', 'P')}
             </span>
             {next && linked && (
               <span className={clsx('h-0.5 w-3', state === 'done' ? 'bg-brand' : 'bg-border')} />

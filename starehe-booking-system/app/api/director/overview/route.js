@@ -41,8 +41,8 @@ export async function GET() {
         suspendedClubs: clubSuspensions.size,
         upcoming: upcoming.length,
       },
-      // Where requests are sitting right now, SM1 → Welfare
-      byStage: ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head'].map((role) => ({
+      // Where requests are sitting right now, SM1 → Welfare (and the Principal)
+      byStage: ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'principal'].map((role) => ({
         role,
         count: inApproval.filter((b) => (b.stage.roles || []).includes(role)).length,
       })),

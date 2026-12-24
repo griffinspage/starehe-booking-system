@@ -19,6 +19,7 @@ const ROLE_OPTIONS = [
   { value: 'sm3', label: 'Senior Master 3' },
   { value: 'sm4', label: 'Senior Master 4' },
   { value: 'welfare_head', label: 'Head of Student Welfare' },
+  { value: 'principal', label: 'Principal' },
   { value: 'director', label: 'Director' },
   { value: 'kitchen', label: 'Kitchen Department' },
   { value: 'admin', label: 'Admin' },

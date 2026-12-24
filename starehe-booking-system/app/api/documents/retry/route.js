@@ -19,7 +19,7 @@ export async function POST(request) {
   const kind = body?.kind === 'kitchen' ? 'kitchen' : 'approved';
   if (!bookingId) return NextResponse.json({ error: 'bookingId is required' }, { status: 400 });
 
-  const auth = await requireRole(kind === 'kitchen' ? ['kitchen', 'admin'] : ['welfare_head', 'admin']);
+  const auth = await requireRole(kind === 'kitchen' ? ['kitchen', 'admin'] : ['welfare_head', 'principal', 'admin']);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const admin = createAdminClient();

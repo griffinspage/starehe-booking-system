@@ -2,7 +2,7 @@
 // Builds the Director's simplified view of every club-function booking.
 // Service-role client only; callers must have checked the Director role.
 
-import { APPROVAL_CHAIN, ROLE_LABELS, progressLine, waitingOn } from '@/utils/approvalStages';
+import { ROLE_LABELS, chainRoles, progressLine, waitingOn } from '@/utils/approvalStages';
 import { fetchAll } from '@/lib/director';
 import { activeBookingSuspensions, activeClubSuspensions } from '@/lib/suspensions';
 import { realPatronName } from '@/utils/patronName';
@@ -80,7 +80,7 @@ export async function listDirectorBookings(admin) {
 
   return bookings.map((b) => {
     const rows = approvalsBy.get(b.id) || [];
-    const chain = APPROVAL_CHAIN.map((role) => {
+    const chain = chainRoles(rows).map((role) => {
       const row = rows.find((r) => r.approver_role === role);
       return { role, decision: row?.decision || 'pending', decidedAt: row?.decided_at || null };
     });

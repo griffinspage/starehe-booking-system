@@ -95,6 +95,11 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
   // The Head of Student Welfare signs the requisition form as well.
   const requisitionChooserRef = useRef(null);
   const signsRequisition = role === 'welfare_head';
+  // The Principal only signs (approves); there is no rejection at that stage.
+  const canReject = role !== 'principal';
+  // On functions that also need the Principal, the master list goes to the
+  // patron once both Welfare and the Principal have signed (in any order).
+  const principalStillToSign = (item.chain || []).some((c) => c.role === 'principal' && c.decision === 'pending');
   // One-click stamps (one per document the approver signs)
   const [stampMaster, setStampMaster] = useState(false);
   const [stampRequisition, setStampRequisition] = useState(false);
@@ -169,6 +174,13 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
         // watcher reports the real outcome (and offers Retry if needed).
         notify.success('Final approval recorded', `“${item.functionName}” is fully approved and signed.`);
         watchDocuments({ bookingId: data.bookingId, kind: 'approved', functionName: item.functionName });
+      } else if (data.requisitionSent) {
+        notify.success(
+          'Approved and signed',
+          'The requisition has gone to the Kitchen Department. The signed master list goes to the patron once the Principal signs.'
+        );
+      } else if (decision === 'approved' && role === 'principal') {
+        notify.success('Approved and signed', 'Your signature is recorded. The master list goes to the patron once the Head of Student Welfare signs.');
       } else if (decision === 'approved') {
         notify.success(
           'Approved and signed',
@@ -273,8 +285,8 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                 </h3>
 
                 <Textarea
-                  label="Comment (required if rejecting)"
-                  placeholder="Conditions, notes, or the reason for rejecting…"
+                  label={canReject ? 'Comment (required if rejecting)' : 'Comment (optional)'}
+                  placeholder={canReject ? 'Conditions, notes, or the reason for rejecting…' : 'Any notes for the patron…'}
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   rows={2}
@@ -331,22 +343,26 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
 
                 {signsRequisition && (
                   <p className="mt-3 text-xs text-ink-muted">
-                    Approving sends the signed master list to the patron and the requisition to the kitchen at the same time. The
-                    patron receives the requisition from the kitchen once they sign it. You can carry on working meanwhile.
+                    {principalStillToSign
+                      ? 'Approving sends the requisition to the kitchen now. This function also needs the Principal: the signed master list goes to the patron once the Principal has signed too.'
+                      : 'Approving sends the signed master list to the patron and the requisition to the kitchen at the same time.'}{' '}
+                    The patron receives the requisition from the kitchen once they sign it. You can carry on working meanwhile.
                   </p>
                 )}
 
                 <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:justify-end">
-                  <Button
-                    variant="danger"
-                    icon={LuX}
-                    className="sm:w-auto"
-                    loading={submitting === 'rejected'}
-                    disabled={submitting !== null}
-                    onClick={() => decide('rejected')}
-                  >
-                    Reject
-                  </Button>
+                  {canReject && (
+                    <Button
+                      variant="danger"
+                      icon={LuX}
+                      className="sm:w-auto"
+                      loading={submitting === 'rejected'}
+                      disabled={submitting !== null}
+                      onClick={() => decide('rejected')}
+                    >
+                      Reject
+                    </Button>
+                  )}
                   <Button
                     variant="gold"
                     icon={LuCheck}

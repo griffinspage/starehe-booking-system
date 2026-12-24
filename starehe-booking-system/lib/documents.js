@@ -376,12 +376,55 @@ export async function dispatchToKitchen(admin, bundle) {
   return { ok: true, created };
 }
 
+/**
+ * Head of Student Welfare signed, but the Principal (asked for by the patron)
+ * hasn't yet: the requisition follows its normal route to the kitchen now;
+ * the signed master list waits for the Principal (processApprovedDocuments).
+ */
+export async function sendRequisitionToKitchen(bookingId, { actorId = null } = {}) {
+  const admin = createAdminClient();
+  let bundle;
+  try {
+    bundle = await loadBookingBundle(admin, bookingId);
+  } catch (error) {
+    console.error(`Requisition hand-off for ${bookingId}:`, error);
+    return { ok: false };
+  }
+  const { booking, masterList } = bundle;
+  const fn = `"${masterList?.function_name || booking.function_name || 'Your function'}"`;
+
+  const kitchen = await dispatchToKitchen(admin, bundle);
+  if (kitchen.ok && kitchen.created) {
+    await notifyUsers(admin, [booking.club_patron_id], {
+      bookingId,
+      type: 'kitchen_order',
+      title: WAITING_FOR_KITCHEN_TITLE,
+      message: `The Kitchen Department will sign the requisition for ${fn} and send it to you here. This notice goes away when it arrives.`,
+    });
+  }
+  if ((!kitchen.ok || kitchen.warning) && actorId) {
+    if (!kitchen.ok) console.error(`Requisition hand-off for ${bookingId}:`, kitchen.error);
+    await notifyUsers(admin, [actorId], {
+      bookingId,
+      type: 'approval_processing_failed',
+      title: 'Signed — one step needs attention',
+      message: kitchen.ok
+        ? `${fn}: there is no Kitchen Department account yet, so nobody was told about the requisition.`
+        : `${fn}: the requisition didn't reach the Kitchen Department. It will be sent again when the Principal signs.`,
+    });
+  }
+  return { ok: kitchen.ok };
+}
+
 // ---------------------------------------------------------------------------
 // Final approval pipeline
 // ---------------------------------------------------------------------------
 
 /**
- * Runs everything after the Head of Student Welfare's final signature.
+ * Runs everything once every stage has signed (the Head of Student Welfare,
+ * plus the Principal when the patron asked for the Principal's approval).
+ * The kitchen hand-off is safe to repeat: if the requisition already went to
+ * the kitchen when Welfare signed, nothing is sent twice.
  *   actorId — who to tell if something needs attention
  *   isRetry — a manual retry: don't repeat the patron's "approved" notice
  *             unless the documents are now available
@@ -450,30 +493,36 @@ export async function processApprovedDocuments(bookingId, { actorId = null, isRe
 
   // ── Tell the patron (plain words) ────────────────────────────────────────
   // The requisition is NOT sent now: the patron receives it once, from the
-  // Kitchen Department, after the kitchen has signed it.
-  const requisitionLine = kitchen.ok
-    ? ' Your requisition form will come from the Kitchen Department once they sign it.'
-    : '';
+  // Kitchen Department, after the kitchen has signed it (which may already
+  // have happened when the Principal signed last).
+  let kitchenDone = false;
+  if (kitchen.ok && !kitchen.created) {
+    const { data: order } = await admin.from('kitchen_orders').select('status').eq('booking_id', bookingId).maybeSingle();
+    kitchenDone = order?.status === 'cleared';
+  }
+  const requisitionLine =
+    kitchen.ok && !kitchenDone ? ' Your requisition form will come from the Kitchen Department once they sign it.' : '';
+  const signatures = `all ${bundle.approvals.length} signatures`;
   if (status === 'ready') {
     await notifyUsers(admin, [booking.club_patron_id], {
       bookingId,
       type: 'booking_approved',
       title: 'Fully approved',
-      message: `${fn} has all five signatures. The signed master list was emailed to you and is in My Bookings.${requisitionLine}`,
+      message: `${fn} has ${signatures}. The signed master list was emailed to you and is in My Bookings.${requisitionLine}`,
     });
   } else if (status === 'email_failed') {
     await notifyUsers(admin, [booking.club_patron_id], {
       bookingId,
       type: 'booking_approved',
       title: 'Fully approved',
-      message: `${fn} has all five signatures. Download the signed master list from My Bookings.${requisitionLine}`,
+      message: `${fn} has ${signatures}. Download the signed master list from My Bookings.${requisitionLine}`,
     });
   } else if (!isRetry) {
     await notifyUsers(admin, [booking.club_patron_id], {
       bookingId,
       type: 'booking_approved',
       title: 'Fully approved',
-      message: `${fn} has all five signatures. The signed master list is on its way; you'll be notified when it's ready.${requisitionLine}`,
+      message: `${fn} has ${signatures}. The signed master list is on its way; you'll be notified when it's ready.${requisitionLine}`,
     });
   }
   if (kitchen.ok && kitchen.created) {

@@ -88,7 +88,11 @@ export async function GET(request) {
     // 6. Make sure booking is approved ('completed' = approved and the
     //    resource has since been returned — the PDF is still valid)
     // --------------------------------------------------
-    if (!['approved', 'completed'].includes(booking.status)) {
+    // The kitchen-signed requisition can arrive while the Principal (when
+    // asked for) is still to sign the master list, so it is available on a
+    // pending booking too.
+    const allowed = isKitchenCopy ? ['pending', 'approved', 'completed'] : ['approved', 'completed'];
+    if (!allowed.includes(booking.status)) {
       return NextResponse.json(
         { error: 'The booking has not been fully approved yet.' },
         { status: 403 }

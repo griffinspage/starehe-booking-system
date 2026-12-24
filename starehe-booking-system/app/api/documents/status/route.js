@@ -34,7 +34,7 @@ export async function GET(request) {
   const allowed =
     role === 'admin' ||
     booking.club_patron_id === user.id ||
-    (kind === 'approved' && role === 'welfare_head') ||
+    (kind === 'approved' && (role === 'welfare_head' || role === 'principal')) ||
     (kind === 'kitchen' && role === 'kitchen');
   if (!allowed) return NextResponse.json({ error: 'You are not allowed to see this.' }, { status: 403 });
 

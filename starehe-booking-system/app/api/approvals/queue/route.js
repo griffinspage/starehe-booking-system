@@ -11,10 +11,10 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
 import { getRoleQueue, getSuspendedBookings } from '@/lib/approvals';
-import { APPROVAL_CHAIN } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES } from '@/utils/approvalStages';
 
 export async function GET() {
-  const auth = await requireRole(APPROVAL_CHAIN);
+  const auth = await requireRole(ALL_APPROVER_ROLES);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {

@@ -193,8 +193,23 @@ export default function MyBookingsPage() {
                       <ShareButtonAsync booking={b} getPdfUrl={getPdfUrl} />
                     </div>
                   )}
+                  {/* Welfare has signed; the master list waits for the Principal, but
+                      the requisition goes ahead to the Kitchen Department */}
+                  {b.status === 'pending' && b.awaitingPrincipal && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                      <LuLoaderCircle className="h-3.5 w-3.5" /> Signed master list comes once the Principal signs
+                    </span>
+                  )}
+                  {b.status === 'pending' && b.kitchen_pdf_path && (
+                    <button
+                      onClick={() => downloadPdf(b, 'kitchen')}
+                      className="flex items-center gap-1.5 rounded-lg border border-brand-100 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand-100"
+                    >
+                      <LuChefHat className="h-3.5 w-3.5" /> Signed requisition
+                    </button>
+                  )}
                   {/* The requisition comes once, from the Kitchen Department, after they sign it */}
-                  {b.status === 'approved' && !b.kitchen_pdf_path && (
+                  {(b.status === 'approved' || (b.status === 'pending' && b.awaitingPrincipal)) && !b.kitchen_pdf_path && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-gold-50 px-2.5 py-1 text-[11px] font-medium text-clay">
                       <LuChefHat className="h-3.5 w-3.5" /> Waiting for the requisition form from the Kitchen Dept
                     </span>

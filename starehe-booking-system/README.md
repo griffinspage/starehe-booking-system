@@ -10,7 +10,8 @@ approval workflow for the Student Welfare Office.
 |---|---|---|
 | Teacher | No account | Quick-book a projector or computer lab (`/teacher-booking`) |
 | `club_patron` | Self sign-up | Book club functions, fill Master List + Requisition, track status, download the approved PDF |
-| `sm1`–`sm4`, `welfare_head` | Created by admin | Review, flag students, sign and approve/reject in strict order |
+| `sm1`–`sm4`, `welfare_head` | Created by admin | Review, flag students, sign and approve/reject |
+| `principal` | Created by admin | Signs the master list only on functions where the patron asked for the Principal's approval (same level as Welfare); portal `/approvals/principal` |
 | `director` | Created by admin | Oversees every booking (not part of the chain), suspends/lifts bookings, suspends/reinstates clubs, booking reports by week/month/term/year |
 | `kitchen` | Created by admin | Kitchen Department: receives each approved requisition with the function details it needs (no student list), prepares, then clears and signs it |
 | `admin` | Created by admin | Users & roles, clubs, resources, returns/maintenance, inventory logs, reports |
@@ -57,6 +58,18 @@ resource of that type, creates an auto-approved booking, marks the resource
    it. After each signature the patron and the approvers still to sign are
    notified who signed; the patron dashboard updates itself every 15 s while
    a request is in approval (`components/nav/LiveRefresh.js`).
+   **Principal (optional).** When booking, the patron answers "Does this
+   function need the Principal's approval?" (`bookings.needs_principal`).
+   If yes, a sixth approval row is created and the Principal receives the
+   master list at the same time as the Head of Student Welfare (after all
+   four Senior Masters), signing in either order with Welfare. When Welfare
+   signs, the requisition goes to the Kitchen Department straight away; the
+   signed master list goes to the patron only once **both** Welfare and the
+   Principal have signed (whichever signs last completes it — a conditional
+   update makes sure only one completes it). The Principal's stage is
+   sign-only (no rejection), and Welfare and the Principal follow no order
+   between them. A kitchen-signed requisition reaches the patron even while
+   the Principal is still to sign.
    Each approver has a portal (`/approvals/<stage>`): dashboard,
    queue, history, saved signature and notifications. The queue shows only
    submitted bookings this approver may sign now, as collapsed

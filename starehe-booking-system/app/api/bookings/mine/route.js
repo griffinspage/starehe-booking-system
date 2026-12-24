@@ -68,8 +68,26 @@ export async function GET(request) {
       reasons = new Map((rows || []).map((r) => [r.booking_id, { reason: r.reason, suspendedAt: r.suspended_at }]));
     }
 
+    // Bookings that also need the Principal: once Welfare has signed, the
+    // requisition is already with the kitchen while the Principal signs.
+    const principalIds = (bookings || []).filter((b) => b.status === 'pending' && b.needs_principal).map((b) => b.id);
+    const welfareSigned = new Set();
+    if (principalIds.length > 0) {
+      const { data: rows } = await supabase
+        .from('approvals')
+        .select('booking_id')
+        .in('booking_id', principalIds)
+        .eq('approver_role', 'welfare_head')
+        .eq('decision', 'approved');
+      for (const r of rows || []) welfareSigned.add(r.booking_id);
+    }
+
     return NextResponse.json({
-      bookings: (bookings || []).map((b) => ({ ...publicBooking(b), suspension: reasons.get(b.id) || null })),
+      bookings: (bookings || []).map((b) => ({
+        ...publicBooking(b),
+        suspension: reasons.get(b.id) || null,
+        awaitingPrincipal: welfareSigned.has(b.id),
+      })),
     });
   } catch (error) {
     console.error('Load bookings error:', error);

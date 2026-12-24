@@ -54,6 +54,11 @@ export default function DocumentsStatus({ bookingId, functionName, documents, on
           <LuRotateCw className={clsx('h-3 w-3', busy && 'animate-spin')} /> {state.retry}
         </button>
       )}
+      {documents.awaitingPrincipal && (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-200 bg-gold-50 px-2.5 py-0.5 text-[11px] font-semibold text-clay">
+          <LuLoaderCircle className="h-3.5 w-3.5" /> Master list waits for the Principal
+        </span>
+      )}
       {documents.kitchen && (
         <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
           <LuChefHat className="h-3.5 w-3.5" />

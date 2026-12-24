@@ -10,12 +10,12 @@ import { NextResponse } from 'next/server';
 import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
-import { APPROVAL_CHAIN } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES } from '@/utils/approvalStages';
 
 const LIMIT = 500;
 
 export async function GET() {
-  const auth = await requireRole(APPROVAL_CHAIN);
+  const auth = await requireRole(ALL_APPROVER_ROLES);
   if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const admin = createAdminClient();
@@ -36,7 +36,8 @@ export async function GET() {
     const bookingIds = [...new Set((rows || []).map((r) => r.booking_id))];
     const approverIds = [...new Set((rows || []).map((r) => r.approver_id).filter(Boolean))];
 
-    const isWelfare = auth.role === 'welfare_head';
+    // Welfare and the Principal see where the signed documents stand
+    const isWelfare = auth.role === 'welfare_head' || auth.role === 'principal';
     const approvedIds = isWelfare
       ? (rows || []).filter((r) => r.decision === 'approved').map((r) => r.booking_id)
       : [];
@@ -79,6 +80,8 @@ export async function GET() {
                 error: documentsMessage('approved', r.bookings?.documents_status),
                 kitchen: kitchenOf.get(r.booking_id)?.status || null,
                 kitchenClearedAt: kitchenOf.get(r.booking_id)?.cleared_at || null,
+                // signed, but the Principal (asked for by the patron) hasn't yet
+                awaitingPrincipal: r.bookings?.status === 'pending',
               }
             : null,
       })),

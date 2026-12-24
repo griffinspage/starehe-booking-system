@@ -22,6 +22,7 @@ function getDashboard(role) {
     case 'sm3':          return '/approvals/sm3';
     case 'sm4':          return '/approvals/sm4';
     case 'welfare_head': return '/approvals/welfare';
+    case 'principal':    return '/approvals/principal';
     case 'director':     return '/director';
     case 'kitchen':      return '/kitchen';
     default:             return '/';
@@ -187,11 +188,12 @@ export async function middleware(request) {
       sm3:          '/approvals/sm3',
       sm4:          '/approvals/sm4',
       welfare_head: '/approvals/welfare',
+      principal:    '/approvals/principal',
     };
 
     // /approvals/review/* is accessible by any approver role or admin (read-only)
     if (pathname.startsWith('/approvals/review')) {
-      const approverRoles = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'director', 'admin'];
+      const approverRoles = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'principal', 'director', 'admin'];
       if (!approverRoles.includes(role)) {
         return NextResponse.redirect(new URL(getDashboard(role), request.url));
       }

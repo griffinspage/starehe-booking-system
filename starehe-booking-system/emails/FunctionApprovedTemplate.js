@@ -11,7 +11,7 @@ export function functionApprovedTemplate({ clubName, functionName, bookingNumber
 
   const text = `${greeting}
 
-"${name}" has been fully approved by all five approvers.
+"${name}" has been fully approved by all of its approvers.
 
 Function: ${name}
 Booking number: ${bookingNumber || '—'}${functionDate ? `\nDate: ${functionDate}` : ''}
@@ -26,7 +26,7 @@ ${schoolName}`;
   const html = emailHtml({
     schoolName,
     greeting,
-    intro: `<strong>${escapeHtml(name)}</strong> has been <strong style="color:#0245A5;">fully approved</strong> by all five approvers.`,
+    intro: `<strong>${escapeHtml(name)}</strong> has been <strong style="color:#0245A5;">fully approved</strong> by all of its approvers.`,
     rows: [
       ['Function', name],
       ['Booking number', bookingNumber, { mono: true }],
