@@ -1,5 +1,6 @@
 // emails/FunctionApprovedTemplate.js
-// "Function approved" email: the signed master list + requisition are attached.
+// "Function approved" email: the signed master list is attached. The
+// requisition follows separately, from the Kitchen Department, once signed.
 
 import { emailHtml, escapeHtml } from '@/emails/layout';
 
@@ -15,9 +16,8 @@ export function functionApprovedTemplate({ clubName, functionName, bookingNumber
 Function: ${name}
 Booking number: ${bookingNumber || '—'}${functionDate ? `\nDate: ${functionDate}` : ''}
 
-The signed Master List and Requisition Form are attached. The requisition
-has also been sent to the Kitchen Department; you will receive their signed
-copy once they clear it.
+The signed Master List is attached. Your Requisition Form has been sent to
+the Kitchen Department; you will receive it, signed, once they clear it.
 
 Regards,
 Student Welfare Office
@@ -33,7 +33,7 @@ ${schoolName}`;
       ['Date', functionDate],
     ],
     outro:
-      'The signed Master List and Requisition Form are attached. The requisition has also been sent to the Kitchen Department; you will receive their signed copy once they clear it.',
+      'The signed Master List is attached. Your Requisition Form has been sent to the Kitchen Department; you will receive it, signed, once they clear it.',
   });
 
   return { subject, text, html };

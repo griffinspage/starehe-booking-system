@@ -10,6 +10,7 @@ export const maxDuration = 60;
 // Final approval no longer calls this route; see lib/documents.js.
 
 import { NextResponse } from 'next/server';
+import { documentsMessage } from '@/lib/publicMessages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
 import { APPROVED_PDF_NAME, buildApprovedPdf, loadBookingBundle, processApprovedDocuments } from '@/lib/documents';
@@ -26,7 +27,7 @@ export async function POST(request) {
       const result = await processApprovedDocuments(bookingId, { actorId: auth.user.id, isRetry: true });
       const ok = result.status === 'ready';
       return NextResponse.json(
-        { status: ok ? 'success' : result.status, emailStatus: ok ? 'sent' : 'failed', error: result.error },
+        { status: ok ? 'success' : result.status, emailStatus: ok ? 'sent' : 'failed', error: documentsMessage('approved', result.status) },
         { status: ok ? 200 : 500 }
       );
     }
@@ -47,6 +48,6 @@ export async function POST(request) {
     return NextResponse.json({ status: 'success', path, signedUrl: signed?.signedUrl, emailStatus: 'not_requested' });
   } catch (error) {
     console.error('PDF generation error:', error);
-    return NextResponse.json({ error: error?.message || 'Could not generate the PDF.' }, { status: 500 });
+    return NextResponse.json({ error: 'Could not create the PDF. Please try again.' }, { status: 500 });
   }
 }

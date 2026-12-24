@@ -34,7 +34,10 @@ export async function GET() {
     .eq('status', 'maintenance')
     .order('returned_date', { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/returns:', error);
+    return NextResponse.json({ error: 'Could not load the returns.' }, { status: 500 });
+  }
 
   const resourceIds = (resources || []).map((r) => r.id);
   let returns = [];
@@ -69,7 +72,10 @@ export async function PATCH(request) {
     .from('resources')
     .update({ status: 'available', condition: 'good' })
     .eq('id', resourceId);
-  if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
+  if (updateError) {
+    console.error('admin/returns:', updateError);
+    return NextResponse.json({ error: 'Could not update the return. Please try again.' }, { status: 500 });
+  }
 
   await admin.from('inventory_logs').insert({
     resource_id: resourceId,

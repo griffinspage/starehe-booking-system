@@ -57,7 +57,7 @@ export async function GET() {
       usersError || clubsError || resourcesError || maintenanceError || bookingResults.find((r) => r.error)?.error;
     if (firstError) {
       console.error('Admin stats query error:', firstError);
-      return NextResponse.json({ error: firstError.message }, { status: 500 });
+      return NextResponse.json({ error: 'Could not load the overview. Please refresh.' }, { status: 500 });
     }
 
     const [total, pending, approved, rejected, completed] = bookingResults.map((r) => r.count || 0);
@@ -81,6 +81,6 @@ export async function GET() {
     // This is the block that was missing — it's what was letting the crash
     // through as an empty 500 with no message at all.
     console.error('Admin stats route crashed:', error);
-    return NextResponse.json({ error: error.message || 'Something went wrong loading stats.' }, { status: 500 });
+    return NextResponse.json({ error: 'Could not load the overview. Please refresh.' }, { status: 500 });
   }
 }

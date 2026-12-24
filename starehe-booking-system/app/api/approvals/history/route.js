@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 // (sent / email failed / failed, with the reason) and the kitchen's progress.
 
 import { NextResponse } from 'next/server';
+import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
 import { APPROVAL_CHAIN } from '@/utils/approvalStages';
@@ -75,7 +76,7 @@ export async function GET() {
           isWelfare && r.decision === 'approved'
             ? {
                 status: r.bookings?.documents_status ?? (r.bookings?.pdf_path ? 'ready' : null),
-                error: r.bookings?.documents_error ?? null,
+                error: documentsMessage('approved', r.bookings?.documents_status),
                 kitchen: kitchenOf.get(r.booking_id)?.status || null,
                 kitchenClearedAt: kitchenOf.get(r.booking_id)?.cleared_at || null,
               }

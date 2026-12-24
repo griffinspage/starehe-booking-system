@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 // active Director suspension of the booking or the club.
 
 import { NextResponse } from 'next/server';
+import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { activeBookingSuspensions, activeClubSuspensions } from '@/lib/suspensions';
@@ -95,7 +96,7 @@ export async function GET(request) {
   ]);
 
   return NextResponse.json({
-    booking,
+    booking: publicBooking(booking),
     masterList,
     students,
     requisition,

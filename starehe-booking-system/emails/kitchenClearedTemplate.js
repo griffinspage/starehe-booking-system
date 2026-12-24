@@ -3,7 +3,7 @@
 
 import { emailHtml, escapeHtml } from '@/emails/layout';
 
-export function kitchenClearedTemplate({ clubName, functionName, bookingNumber, functionDate, kitchenNote, schoolName }) {
+export function kitchenClearedTemplate({ clubName, functionName, bookingNumber, functionDate, kitchenNote, welfareNote, schoolName }) {
   const name = functionName || 'Your function';
   const subject = `Kitchen cleared: ${name} (${bookingNumber || 'club function'})`;
   const greeting = `Dear ${clubName || 'Club Patron'},`;
@@ -13,7 +13,7 @@ export function kitchenClearedTemplate({ clubName, functionName, bookingNumber, 
 The Kitchen Department has cleared and signed the requisition form for "${name}".
 
 Function: ${name}
-Booking number: ${bookingNumber || '—'}${functionDate ? `\nDate: ${functionDate}` : ''}${kitchenNote ? `\nKitchen note: ${kitchenNote}` : ''}
+Booking number: ${bookingNumber || '—'}${functionDate ? `\nDate: ${functionDate}` : ''}${welfareNote ? `\nNote from the Head of Student Welfare: ${welfareNote}` : ''}${kitchenNote ? `\nKitchen note: ${kitchenNote}` : ''}
 
 The requisition form, now signed by the Kitchen Department, is attached.
 
@@ -30,6 +30,7 @@ ${schoolName}`;
       ['Function', name],
       ['Booking number', bookingNumber, { mono: true }],
       ['Date', functionDate],
+      ['Note from Student Welfare', welfareNote],
       ['Kitchen note', kitchenNote],
     ],
     outro: 'The requisition form, now signed by the Kitchen Department, is attached.',

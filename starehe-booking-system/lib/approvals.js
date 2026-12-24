@@ -3,7 +3,7 @@
 // All reads use the service-role client — callers must have verified the
 // user's approver role first (see requireRole in lib/auth.js).
 
-import { APPROVAL_CHAIN, ROLE_ORDER } from '@/utils/approvalStages';
+import { APPROVAL_CHAIN, canSign, prerequisitesFor, waitingOn } from '@/utils/approvalStages';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 import { studentCounts } from '@/lib/studentCounts';
 
@@ -37,8 +37,10 @@ function groupBy(rows, key) {
 
 /**
  * Pending work for a role.
- *   actionable — every earlier stage approved AND the requisition submitted
- *   upstream   — submitted, but still waiting on an earlier stage
+ *   actionable — the requisition is submitted AND every stage this role
+ *                depends on has approved (see prerequisitesFor: in parallel
+ *                mode SM1–SM4 can always sign; Welfare needs all four)
+ *   upstream   — submitted, but still waiting on a stage this role depends on
  * Bookings the Director has suspended are left out of both lists (they are
  * listed separately by getSuspendedBookings) until the suspension is lifted.
  * A booking only enters the chain once the patron submits the requisition
@@ -48,7 +50,6 @@ function groupBy(rows, key) {
  * the patron and student-count lookups for each card are then skipped.
  */
 export async function getRoleQueue(admin, role, { details = true } = {}) {
-  const myOrder = ROLE_ORDER[role];
 
   const { data: mine, error } = await admin
     .from('approvals')
@@ -94,11 +95,10 @@ export async function getRoleQueue(admin, role, { details = true } = {}) {
     const req = reqByBooking.get(a.booking_id);
     if (!req || req.status !== 'submitted') continue;
 
-    const chain = chainByBooking.get(a.booking_id) || [];
-    const prior = chain.filter((c) => c.sequence_order < myOrder);
-    const priorDone = prior.length === myOrder - 1 && prior.every((c) => c.decision === 'approved');
+    const rows = chainByBooking.get(a.booking_id) || [];
+    const chain = APPROVAL_CHAIN.map((r) => ({ role: r, decision: rows.find((c) => c.approver_role === r)?.decision || 'pending' }));
 
-    if (priorDone) actionableRows.push(a);
+    if (canSign(role, chain)) actionableRows.push(a);
     else upstream.push(a);
   }
 
@@ -121,9 +121,19 @@ export async function getRoleQueue(admin, role, { details = true } = {}) {
     const ml = mlByBooking.get(a.booking_id);
     const req = reqByBooking.get(a.booking_id);
     const patron = patronById.get(b.club_patron_id);
-    const chain = (chainByBooking.get(a.booking_id) || []).sort((x, y) => x.sequence_order - y.sequence_order);
-    const previous = chain.find((c) => c.sequence_order === myOrder - 1);
+    const chain = chainByBooking.get(a.booking_id) || [];
     const submittedAt = req.submitted_at || req.updated_at || req.created_at;
+    // It reached this approver when the last stage it depended on signed
+    // (or, with no prerequisites, when the patron submitted it).
+    const unlockedAt = chain
+      .filter((c) => prerequisitesFor(role).includes(c.approver_role) && c.decided_at)
+      .map((c) => c.decided_at)
+      .sort()
+      .pop();
+    const steps = APPROVAL_CHAIN.map((r) => {
+      const step = chain.find((c) => c.approver_role === r);
+      return { role: r, decision: step?.decision || 'pending', decidedAt: step?.decided_at || null };
+    });
 
     return {
       approvalId: a.id,
@@ -142,11 +152,10 @@ export async function getRoleQueue(admin, role, { details = true } = {}) {
       resources: REQUISITION_ITEMS.filter(([key]) => req[key]).map(([, label]) => label),
       submittedAt,
       // How long it has been sitting with this approver
-      waitingSince: previous?.decided_at || submittedAt,
-      chain: APPROVAL_CHAIN.map((r) => {
-        const step = chain.find((c) => c.approver_role === r);
-        return { role: r, decision: step?.decision || 'pending', decidedAt: step?.decided_at || null };
-      }),
+      waitingSince: unlockedAt || submittedAt,
+      chain: steps,
+      // Who else can still sign right now (so approvers see each other's progress)
+      othersWaiting: waitingOn(steps).filter((r) => r !== role),
     };
   });
 

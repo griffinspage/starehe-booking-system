@@ -32,7 +32,10 @@ export async function GET() {
 
   const admin = createAdminClient();
   const { data, error } = await admin.from('users').select('*').order('created_at', { ascending: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/users:', error);
+    return NextResponse.json({ error: 'Could not load the users.' }, { status: 500 });
+  }
 
   return NextResponse.json({ users: data || [] });
 }
@@ -73,8 +76,12 @@ export async function POST(request) {
 });
 
   if (authError) {
-    console.error('Create user failed:', authError.message);
-    return NextResponse.json({ error: authError.message }, { status: 400 });
+    console.error('Create user failed:', authError);
+    const exists = /already|registered|exists/i.test(authError.message || '');
+    return NextResponse.json(
+      { error: exists ? 'An account with this email already exists.' : 'The account could not be created. Check the details and try again.' },
+      { status: 400 }
+    );
   }
 
   const newUserId = authData.user.id;
@@ -90,13 +97,13 @@ export async function POST(request) {
   .select()
   .single();
 if (profileError) {
-  console.log(profileError);
+  console.error('Create user profile failed:', profileError);
 
   // Roll back the auth user so we don't leave an orphaned account
   await admin.auth.admin.deleteUser(newUserId);
 
   return NextResponse.json(
-    { error: profileError.message },
+    { error: 'The account could not be created. Please try again.' },
     { status: 500 }
   );
 }

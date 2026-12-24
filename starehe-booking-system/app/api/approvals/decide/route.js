@@ -10,12 +10,18 @@ export const maxDuration = 60;
 //   signatureSource ('saved' | 'drawn') + signature (PNG)      — master list
 //   requisitionSignatureSource + requisitionSignature (PNG)    — Head of
 //       Student Welfare only: they also sign the requisition form
+//   welfareNote (optional, ≤500)  — Welfare's note to the patron, printed on
+//       the requisition the patron receives from the Kitchen Department
 //
 // On the final (Head of Student Welfare) approval the booking is marked
 // approved and the response returns immediately with documents:'processing'.
 // lib/documents.js then, in the background, sends the requisition to the
 // Kitchen Department, builds the signed PDF and emails it to the patron,
 // recording the exact outcome (GET /api/documents/status reads it).
+//
+// Order rules come from utils/approvalStages.js (APPROVAL_MODE): in parallel
+// mode SM1–SM4 sign in any order and Welfare only after all four. After each
+// signature the patron and the approvers still to sign are told who signed.
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -23,7 +29,15 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 import { readSignatureChoice, storeSignature, SignatureError } from '@/lib/signatures';
 import { processApprovedDocuments, runInBackground, isMissingSchema } from '@/lib/documents';
-import { ROLE_LABELS } from '@/utils/approvalStages';
+import {
+  APPROVAL_CHAIN,
+  ROLE_LABELS,
+  SENIOR_MASTERS,
+  canSign,
+  listRoles,
+  prerequisitesFor,
+  waitingOn,
+} from '@/utils/approvalStages';
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 
@@ -41,6 +55,8 @@ export async function POST(request) {
     const comment = String(formData.get('comment') || '').trim().slice(0, 2000);
     const masterChoice = readSignatureChoice(formData, 'signature');
     const requisitionChoice = readSignatureChoice(formData, 'requisitionSignature');
+    // Head of Student Welfare only: a note for the patron on the requisition
+    const welfareNote = String(formData.get('welfareNote') || '').trim().replace(/\s+\n/g, '\n').slice(0, 500) || null;
 
     // ── 0. Validate ─────────────────────────────────────────────────────────
     if (!approvalId || !['approved', 'rejected'].includes(decision)) {
@@ -110,21 +126,24 @@ export async function POST(request) {
       );
     }
 
-    // ── 2B. Every earlier stage approved and signed ────────────────────────
-    if (approval.sequence_order > 1 && decision === 'approved') {
+    // ── 2B. Every stage this one depends on has approved and signed ────────
+    const prereqs = prerequisitesFor(approval.approver_role);
+    if (prereqs.length && decision === 'approved') {
       const { data: prior, error: priorError } = await admin
         .from('approvals')
-        .select('sequence_order, approver_role, decision, signature_id')
+        .select('approver_role, decision, signature_id')
         .eq('booking_id', approval.booking_id)
-        .lt('sequence_order', approval.sequence_order)
-        .order('sequence_order', { ascending: true });
+        .in('approver_role', prereqs);
       if (priorError) throw priorError;
 
-      const incomplete = (prior || []).find((p) => p.decision !== 'approved' || !p.signature_id);
-      if (incomplete) {
+      const missing = prereqs.filter((r) => {
+        const p = (prior || []).find((x) => x.approver_role === r);
+        return !p || p.decision !== 'approved' || !p.signature_id;
+      });
+      if (missing.length) {
         return json(
           {
-            error: `This approval cannot proceed because ${ROLE_LABELS[incomplete.approver_role] || incomplete.approver_role} has not completed their approval and signature.`,
+            error: `This request can't be signed yet: ${listRoles(missing, ROLE_LABELS)} ${missing.length === 1 ? 'has' : 'have'} not signed it.`,
           },
           409
         );
@@ -157,7 +176,8 @@ export async function POST(request) {
     }
 
     // ── 4. Record the decision ─────────────────────────────────────────────
-    const { error: updateError } = await admin
+    // Only if still pending: two people acting at the same moment can't both win.
+    const { data: recorded, error: updateError } = await admin
       .from('approvals')
       .update({
         decision,
@@ -166,14 +186,19 @@ export async function POST(request) {
         approver_id: user.id,
         decided_at: new Date().toISOString(),
       })
-      .eq('id', approvalId);
+      .eq('id', approvalId)
+      .eq('decision', 'pending')
+      .select('id');
     if (updateError) throw updateError;
+    if (!recorded?.length) return json({ error: 'This approval has just been decided by someone else.' }, 409);
 
     if (requisitionSignatureId && requisitionRow?.id) {
-      const { error: reqSigError } = await admin
-        .from('requisitions')
-        .update({ welfare_signature_id: requisitionSignatureId })
-        .eq('id', requisitionRow.id);
+      const linkRequisition = (fields) => admin.from('requisitions').update(fields).eq('id', requisitionRow.id);
+      let { error: reqSigError } = await linkRequisition({ welfare_signature_id: requisitionSignatureId, welfare_note: welfareNote });
+      // Before migration 09 there is no welfare_note column: save the signature alone.
+      if (reqSigError && isMissingSchema(reqSigError)) {
+        ({ error: reqSigError } = await linkRequisition({ welfare_signature_id: requisitionSignatureId }));
+      }
       // Before migration 05 the column doesn't exist: the PDF then reuses
       // the master-list signature on the requisition page.
       if (reqSigError && !isMissingSchema(reqSigError)) console.error('Requisition signature link failed:', reqSigError);
@@ -183,6 +208,30 @@ export async function POST(request) {
     const booking = approval.bookings;
     const fn = `"${booking.function_name || 'Your function'}"`;
     const stageLabel = ROLE_LABELS[approval.approver_role] || 'An approver';
+    const shortName = `"${booking.function_name || 'A club function'}"`;
+
+    // Where every stage stands now (after this decision)
+    const loadChain = async () => {
+      const { data: rows, error } = await admin
+        .from('approvals')
+        .select('id, approver_role, decision, decided_at')
+        .eq('booking_id', bookingId);
+      if (error) throw error;
+      return APPROVAL_CHAIN.map((r) => {
+        const row = (rows || []).find((c) => c.approver_role === r);
+        return { role: r, id: row?.id || '', decision: row?.decision || 'pending', decidedAt: row?.decided_at || '' };
+      });
+    };
+    const usersWithRoles = async (roles) => {
+      if (!roles.length) return [];
+      const { data } = await admin.from('users').select('id, role').in('role', roles);
+      return data || [];
+    };
+    const insertNotifications = async (rows) => {
+      if (!rows.length) return;
+      const { error } = await admin.from('notifications').insert(rows);
+      if (error) console.error('Notification insert failed:', error);
+    };
 
     // ── 5. Rejection ───────────────────────────────────────────────────────
     if (decision === 'rejected') {
@@ -197,6 +246,26 @@ export async function POST(request) {
           title: 'Request not approved',
           message: `${stageLabel} did not approve ${fn}.${comment ? ` Reason: ${comment}` : ''}`,
         });
+      }
+
+      // Approvers who could still have signed it don't need to any more
+      try {
+        const chain = await loadChain();
+        const others = chain
+          .filter((c) => c.decision === 'pending' && canSign(c.role, chain))
+          .map((c) => c.role);
+        const people = await usersWithRoles(others);
+        await insertNotifications(
+          people.map((u) => ({
+            user_id: u.id,
+            booking_id: bookingId,
+            type: 'booking_rejected',
+            title: 'Request closed',
+            message: `${stageLabel} did not approve ${shortName}, so it has been closed. No action is needed from you.`,
+          }))
+        );
+      } catch (error) {
+        console.error('Rejection notifications failed:', error);
       }
       return json({ status: 'rejected' });
     }
@@ -222,41 +291,76 @@ export async function POST(request) {
       return json({ status: 'approved', final: true, bookingId, documents: 'processing' });
     }
 
-    // ── 7. Not final: tell the patron and the next approver ────────────────
-    const notifications = [];
-    if (booking.club_patron_id) {
-      notifications.push({
-        user_id: booking.club_patron_id,
-        booking_id: bookingId,
-        type: 'pending_approval',
-        title: `Signed by ${stageLabel}`,
-        message: `${fn} (${approval.sequence_order} of 5 signatures) has moved to the next approver.`,
-      });
-    }
+    // ── 7. Not final: tell the patron and the other approvers ──────────────
+    try {
+      const chain = await loadChain();
+      const myRole = approval.approver_role;
+      const signedCount = chain.filter((c) => c.decision === 'approved').length;
+      const smSigned = chain.filter((c) => SENIOR_MASTERS.includes(c.role) && c.decision === 'approved').length;
 
-    const { data: nextApproval } = await admin
-      .from('approvals')
-      .select('approver_role')
-      .eq('booking_id', bookingId)
-      .eq('sequence_order', approval.sequence_order + 1)
-      .maybeSingle();
+      // Stages this signature has just opened up (e.g. Welfare once all four
+      // Senior Masters have signed). If the last two sign at the same moment,
+      // only the later of them sends the "ready for you" message.
+      const isLatestPrerequisite = (role) => {
+        const pre = chain.filter((c) => prerequisitesFor(role).includes(c.role));
+        const latest = pre.reduce((a, b) => (`${b.decidedAt}|${b.id}` > `${a.decidedAt}|${a.id}` ? b : a));
+        return latest.role === myRole;
+      };
+      const unlocked = chain
+        .filter(
+          (c) =>
+            c.decision === 'pending' &&
+            prerequisitesFor(c.role).includes(myRole) &&
+            canSign(c.role, chain) &&
+            isLatestPrerequisite(c.role)
+        )
+        .map((c) => c.role);
+      const stillWaiting = waitingOn(chain);
+      const peers = stillWaiting.filter((r) => !unlocked.includes(r) && r !== myRole);
 
-    if (nextApproval) {
-      const { data: nextUsers } = await admin.from('users').select('id').eq('role', nextApproval.approver_role);
-      for (const u of nextUsers || []) {
+      const notifications = [];
+      if (booking.club_patron_id) {
+        const next = unlocked.length
+          ? ` Every Senior Master has signed — it is now with the ${listRoles(unlocked, ROLE_LABELS)}.`
+          : stillWaiting.length
+            ? ` Still waiting for ${listRoles(stillWaiting, ROLE_LABELS)}.`
+            : '';
         notifications.push({
-          user_id: u.id,
+          user_id: booking.club_patron_id,
           booking_id: bookingId,
           type: 'pending_approval',
-          title: 'New request in your queue',
-          message: `"${booking.function_name || 'A club function'}" is ready for your signature (signed by ${stageLabel}).`,
+          title: `Signed by ${stageLabel}`,
+          message: `${fn}: ${signedCount} of ${APPROVAL_CHAIN.length} signatures.${next}`,
         });
       }
-    }
 
-    if (notifications.length) {
-      const { error: notifyError } = await admin.from('notifications').insert(notifications);
-      if (notifyError) console.error('Notification insert failed:', notifyError);
+      const people = await usersWithRoles([...unlocked, ...peers]);
+      for (const u of people) {
+        if (unlocked.includes(u.role)) {
+          notifications.push({
+            user_id: u.id,
+            booking_id: bookingId,
+            type: 'pending_approval',
+            title: 'New request in your queue',
+            message: `${shortName} has every signature it needs before yours and is ready for your signature.`,
+          });
+        } else {
+          const others = stillWaiting.filter((r) => r !== u.role);
+          notifications.push({
+            user_id: u.id,
+            booking_id: bookingId,
+            type: 'pending_approval',
+            title: `${stageLabel} has signed`,
+            message: `${shortName}: ${smSigned} of ${SENIOR_MASTERS.length} Senior Masters have signed.${
+              others.length ? ` Also still waiting for ${listRoles(others, ROLE_LABELS)}.` : ' Only your signature is left.'
+            }`,
+          });
+        }
+      }
+      await insertNotifications(notifications);
+    } catch (error) {
+      // The signature is saved; a failed notification must not undo that.
+      console.error('Approval notifications failed:', error);
     }
 
     return json({ status: 'approved' });

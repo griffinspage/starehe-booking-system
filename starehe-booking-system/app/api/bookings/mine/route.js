@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -68,7 +69,7 @@ export async function GET(request) {
     }
 
     return NextResponse.json({
-      bookings: (bookings || []).map((b) => ({ ...b, suspension: reasons.get(b.id) || null })),
+      bookings: (bookings || []).map((b) => ({ ...publicBooking(b), suspension: reasons.get(b.id) || null })),
     });
   } catch (error) {
     console.error('Load bookings error:', error);

@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 // (kitchen), and the patron who owns the booking (both).
 
 import { NextResponse } from 'next/server';
+import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -38,21 +39,22 @@ export async function GET(request) {
   if (!allowed) return NextResponse.json({ error: 'You are not allowed to see this.' }, { status: 403 });
 
   if (kind === 'approved') {
+    const status = booking.documents_status ?? (booking.pdf_path ? 'ready' : null);
     return NextResponse.json({
-      status: booking.documents_status ?? (booking.pdf_path ? 'ready' : null),
-      error: booking.documents_error ?? null,
+      status,
+      error: documentsMessage('approved', status), // never the stored technical reason
       pdfReady: Boolean(booking.pdf_path),
     });
   }
 
   const { data: order } = await admin
     .from('kitchen_orders')
-    .select('status, pdf_status, pdf_error')
+    .select('status, pdf_status')
     .eq('booking_id', bookingId)
     .maybeSingle();
   return NextResponse.json({
     status: order?.pdf_status ?? null,
-    error: order?.pdf_error ?? null,
+    error: documentsMessage('kitchen', order?.pdf_status),
     cleared: order?.status === 'cleared',
     pdfReady: Boolean(booking.kitchen_pdf_path),
   });

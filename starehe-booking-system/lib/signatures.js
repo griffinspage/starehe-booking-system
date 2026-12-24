@@ -17,7 +17,7 @@ export class SignatureError extends Error {
   }
 }
 
-const STAMP_SETUP_MESSAGE = 'Stamps need database migration 06. Ask the administrator to run it, or sign without the stamp.';
+const STAMP_SETUP_MESSAGE = "Stamps aren't switched on yet. Sign without the stamp, or contact the system administrator.";
 
 /** Reads the signer's choice from form fields `${prefix}Source`, `${prefix}` and `${prefix}Stamp`. */
 export function readSignatureChoice(formData, prefix = 'signature') {

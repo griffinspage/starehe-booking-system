@@ -102,12 +102,12 @@ export async function POST(request) {
   if (error) {
     if (error.code === 'PGRST202' || error.code === '42883') {
       return NextResponse.json(
-        { error: 'This needs database migration 07 (2026-12-23_07_reset_test_data.sql). Run it in Supabase, then try again.' },
+        { error: "This tool isn't set up yet. Please contact the system developer." },
         { status: 503 }
       );
     }
     console.error('Reset test data failed:', error);
-    return NextResponse.json({ error: `Nothing was cleared: ${error.message}` }, { status: 500 });
+    return NextResponse.json({ error: 'Nothing was cleared. Please try again.' }, { status: 500 });
   }
 
   // Database is clear; now tidy storage. A storage hiccup doesn't undo the

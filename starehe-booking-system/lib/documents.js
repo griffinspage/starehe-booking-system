@@ -195,7 +195,12 @@ async function kitchenSigner(admin, order) {
 // Building PDFs
 // ---------------------------------------------------------------------------
 
-export async function buildApprovedPdf(admin, bundle) {
+/**
+ * The signed master list bundle. includeRequisition:false (used when Welfare
+ * signs) leaves the requisition out — the patron receives it once, from the
+ * Kitchen Department, after the kitchen has signed it.
+ */
+export async function buildApprovedPdf(admin, bundle, { includeRequisition = true } = {}) {
   const names = await namesById(admin, bundle.approvals.map((a) => a.approver_id));
   const signed = bundle.approvals.filter((a) => a.signature_id);
   const assets = await Promise.all(signed.map((a) => signatureAssets(admin, a.signature_id)));
@@ -217,8 +222,9 @@ export async function buildApprovedPdf(admin, bundle) {
       signatureSrc,
       stampSrc,
       signerNames,
-      requisitionSigner: await welfareRequisitionSigner(admin, bundle, names),
+      requisitionSigner: includeRequisition ? await welfareRequisitionSigner(admin, bundle, names) : null,
       kitchen: null,
+      includeRequisition,
     })
   );
 }
@@ -241,7 +247,10 @@ async function storePdf(admin, path, buffer) {
   const { error } = await admin.storage
     .from('documents')
     .upload(path, buffer, { contentType: 'application/pdf', upsert: true });
-  if (error) throw new Error(`the PDF couldn't be saved to storage (${error.message || 'upload failed'})`);
+  if (error) {
+    console.error('PDF upload failed:', error);
+    throw new Error("the PDF couldn't be saved to storage");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -251,7 +260,10 @@ async function storePdf(admin, path, buffer) {
 /** Emails the patron. Returns { ok, recipient, error }. Never throws. */
 async function emailPatron(admin, booking, { subject, text, html, attachments }) {
   const notConfigured = emailNotConfigured();
-  if (notConfigured) return { ok: false, error: notConfigured };
+  if (notConfigured) {
+    console.error('Email not sent:', notConfigured);
+    return { ok: false, error: notConfigured, settingsProblem: true };
+  }
 
   const { data: patron } = await admin.from('users').select('email').eq('id', booking.club_patron_id).maybeSingle();
   if (!patron?.email) return { ok: false, error: "the patron's account has no email address" };
@@ -275,9 +287,37 @@ async function emailPatron(admin, booking, { subject, text, html, attachments })
   } catch (error) {
     console.error('SMTP send failed:', error);
     await log('failed');
-    return { ok: false, recipient: patron.email, error: describeEmailError(error) };
+    const settingsProblem = ['EAUTH', 'ETIMEDOUT', 'ECONNECTION', 'ESOCKET', 'ECONNREFUSED', 'EDNS'].includes(error?.code);
+    return { ok: false, recipient: patron.email, error: describeEmailError(error), settingsProblem };
   }
 }
+
+/**
+ * When email fails because of the server's email settings, tell the
+ * administrators once a day in plain words (the technical reason is in the
+ * server log and in documents_error / pdf_error, never in the browser).
+ */
+async function alertAdminsAboutEmail(admin, email) {
+  if (email.ok || !email.settingsProblem) return;
+  const title = 'Emails to patrons are not being sent';
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count } = await admin
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .eq('title', title)
+    .gte('created_at', since);
+  if (count) return;
+  await notifyUsers(admin, await userIdsWithRole(admin, 'admin'), {
+    bookingId: null,
+    type: 'system',
+    title,
+    message:
+      'The system could not send emails. Please ask whoever manages the hosting account to check the email settings. Patrons can still download their documents in the portal.',
+  });
+}
+
+/** The patron's "requisition is on its way" notice (removed once it arrives). */
+export const WAITING_FOR_KITCHEN_TITLE = 'Waiting for the requisition form from the Kitchen Dept';
 
 async function patronClubName(admin, booking, masterList) {
   if (masterList?.club_name) return masterList.club_name;
@@ -361,7 +401,7 @@ export async function processApprovedDocuments(bookingId, { actorId = null, isRe
     dispatchToKitchen(admin, bundle),
     (async () => {
       try {
-        const buffer = await buildApprovedPdf(admin, bundle);
+        const buffer = await buildApprovedPdf(admin, bundle, { includeRequisition: false });
         await storePdf(admin, pdfPath, buffer);
         await updateBooking(admin, bookingId, { pdf_path: pdfPath });
         return { ok: true, buffer };
@@ -393,42 +433,62 @@ export async function processApprovedDocuments(bookingId, { actorId = null, isRe
   if (pdf.ok && !email.ok) problems.push(`The PDF is ready, but it couldn't be emailed: ${email.error}.`);
   if (!kitchen.ok) problems.push(`The kitchen wasn't reached: ${kitchen.error}.`);
   else if (kitchen.warning) problems.push(`Sent to the kitchen, but ${kitchen.warning}.`);
+  // Technical detail: server log + documents_error only (never the browser)
   const reason = problems.join(' ') || null;
+  if (reason) console.error(`Documents for ${bookingId}:`, reason);
 
   await setDocumentsStatus(admin, bookingId, status, reason);
+  await alertAdminsAboutEmail(admin, email);
 
-  // ── Tell the patron (accurately) ─────────────────────────────────────────
-  const kitchenLine = kitchen.ok ? ' Your requisition has also been sent to the Kitchen Department.' : '';
+  // ── Tell the patron (plain words) ────────────────────────────────────────
+  // The requisition is NOT sent now: the patron receives it once, from the
+  // Kitchen Department, after the kitchen has signed it.
+  const requisitionLine = kitchen.ok
+    ? ' Your requisition form will come from the Kitchen Department once they sign it.'
+    : '';
   if (status === 'ready') {
     await notifyUsers(admin, [booking.club_patron_id], {
       bookingId,
       type: 'booking_approved',
       title: 'Fully approved',
-      message: `${fn} has all five signatures. The signed master list and requisition form were emailed to ${email.recipient} and are ready to download in My Bookings.${kitchenLine}`,
+      message: `${fn} has all five signatures. The signed master list was emailed to you and is in My Bookings.${requisitionLine}`,
     });
   } else if (status === 'email_failed') {
     await notifyUsers(admin, [booking.club_patron_id], {
       bookingId,
       type: 'booking_approved',
-      title: 'Fully approved — download your documents',
-      message: `${fn} has all five signatures. We couldn't email the signed documents, but you can download them now from My Bookings.${kitchenLine}`,
+      title: 'Fully approved',
+      message: `${fn} has all five signatures. Download the signed master list from My Bookings.${requisitionLine}`,
     });
   } else if (!isRetry) {
     await notifyUsers(admin, [booking.club_patron_id], {
       bookingId,
       type: 'booking_approved',
-      title: 'Fully approved — documents on the way',
-      message: `${fn} has all five signatures. The signed documents are taking a little longer; you'll be notified as soon as they're ready.${kitchenLine}`,
+      title: 'Fully approved',
+      message: `${fn} has all five signatures. The signed master list is on its way; you'll be notified when it's ready.${requisitionLine}`,
+    });
+  }
+  if (kitchen.ok && kitchen.created) {
+    await notifyUsers(admin, [booking.club_patron_id], {
+      bookingId,
+      type: 'kitchen_order',
+      title: WAITING_FOR_KITCHEN_TITLE,
+      message: `The Kitchen Department will sign the requisition for ${fn} and send it to you here. This notice goes away when it arrives.`,
     });
   }
 
   // ── Tell whoever signed / retried if anything needs attention ────────────
   if (reason && actorId) {
+    const plain = [];
+    if (!pdf.ok) plain.push("The signed master list couldn't be created.");
+    if (pdf.ok && !email.ok) plain.push("It couldn't be emailed, but the patron can download it.");
+    if (!kitchen.ok) plain.push("It didn't reach the Kitchen Department.");
+    else if (kitchen.warning) plain.push('There is no Kitchen Department account yet.');
     await notifyUsers(admin, [actorId], {
       bookingId,
       type: 'approval_processing_failed',
-      title: status === 'failed' ? 'Signed documents need attention' : 'Approved — one step needs attention',
-      message: `${fn}: ${reason} You can retry from History.`,
+      title: status === 'failed' ? 'Documents need attention' : 'Approved — one step needs attention',
+      message: `${fn}: ${plain.join(' ')}${!pdf.ok || !kitchen.ok ? ' You can retry from History.' : ''}`,
     });
   }
 
@@ -475,15 +535,15 @@ export async function processKitchenDocuments(orderId, { actorId = null, isRetry
         bookingId: booking.id,
         type: 'kitchen_cleared',
         title: 'Kitchen cleared your requisition',
-        message: `The Kitchen Department has cleared ${fn}. Their signed copy is still being prepared; you'll be notified when it's ready.`,
+        message: `The Kitchen Department has signed the requisition for ${fn}. It's still being prepared; you'll be notified when it arrives.`,
       });
     }
     if (actorId) {
       await notifyUsers(admin, [actorId], {
         bookingId: booking.id,
         type: 'approval_processing_failed',
-        title: 'Signed requisition needs attention',
-        message: `${fn}: ${reason} You can retry from Cleared.`,
+        title: 'Signed requisition not ready',
+        message: `${fn}: the signed requisition couldn't be created. You can retry from Cleared.`,
       });
     }
     return { status: 'failed', error: reason };
@@ -495,6 +555,7 @@ export async function processKitchenDocuments(orderId, { actorId = null, isRetry
     bookingNumber: booking.booking_number,
     functionDate: formatDate(masterList?.function_date || booking.booking_date, ''),
     kitchenNote: order.kitchen_note,
+    welfareNote: bundle.requisition?.welfare_note || null,
     schoolName: schoolName(),
   });
   const email = await emailPatron(admin, booking, {
@@ -503,24 +564,36 @@ export async function processKitchenDocuments(orderId, { actorId = null, isRetry
   });
 
   const status = email.ok ? 'ready' : 'email_failed';
+  // Technical detail: server log + pdf_error only (never the browser)
   const reason = email.ok ? null : `The signed requisition is ready, but it couldn't be emailed: ${email.error}.`;
+  if (reason) console.error(`Kitchen documents for ${booking.id}:`, reason);
   await setKitchenPdfStatus(admin, orderId, status, reason);
+  await alertAdminsAboutEmail(admin, email);
+
+  // The requisition has arrived: remove the "waiting for the Kitchen" notice
+  const { error: clearWaitingError } = await admin
+    .from('notifications')
+    .delete()
+    .eq('user_id', booking.club_patron_id)
+    .eq('booking_id', booking.id)
+    .eq('title', WAITING_FOR_KITCHEN_TITLE);
+  if (clearWaitingError) console.error('Could not remove the waiting notice:', clearWaitingError);
 
   await notifyUsers(admin, [booking.club_patron_id], {
     bookingId: booking.id,
     type: 'kitchen_cleared',
-    title: 'Kitchen cleared your requisition',
+    title: 'Your requisition form is here',
     message: email.ok
-      ? `The Kitchen Department has signed the requisition for ${fn}. The signed copy was emailed to ${email.recipient} and is in My Bookings.`
-      : `The Kitchen Department has signed the requisition for ${fn}. Download the signed copy from My Bookings.`,
+      ? `The Kitchen Department has signed the requisition for ${fn}. It was emailed to you and is in My Bookings.`
+      : `The Kitchen Department has signed the requisition for ${fn}. Download it from My Bookings.`,
   });
 
   if (reason && actorId) {
     await notifyUsers(admin, [actorId], {
       bookingId: booking.id,
       type: 'approval_processing_failed',
-      title: 'Cleared — email needs attention',
-      message: `${fn}: ${reason} The patron can still download it from their portal.`,
+      title: 'Signed — not emailed',
+      message: `${fn}: the patron can download the signed requisition from their portal.`,
     });
   }
 

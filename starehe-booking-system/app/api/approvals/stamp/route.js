@@ -21,7 +21,7 @@ const SIGNER_ROLES = [...APPROVAL_CHAIN, 'kitchen'];
 const MAX_BYTES = 768 * 1024;
 const MAX_SIDE = 2000;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const SETUP_MESSAGE = 'Stamps need database migration 06. Ask the administrator to run it.';
+const SETUP_MESSAGE = "Stamps aren't switched on yet. Please contact the system administrator.";
 
 async function currentStamp(admin, userId) {
   const { data: profile, error } = await admin.from('users').select('*').eq('id', userId).single();

@@ -56,6 +56,13 @@ export default function RequisitionPage({ booking, masterList, requisition, welf
       <View style={styles.row}><Text style={styles.label}>Return Time</Text><Text style={styles.value}>{formatTime12h(requisition?.return_time || masterList?.return_time, '—')}</Text></View>
       <View style={styles.row}><Text style={styles.label}>Special Notes</Text><Text style={styles.value}>{requisition?.special_notes || '—'}</Text></View>
 
+      {requisition?.welfare_note ? (
+        <View style={styles.note}>
+          <Text style={{ fontFamily: 'Helvetica-Bold', marginBottom: 2 }}>Note from the Head of Student Welfare</Text>
+          <Text>{requisition.welfare_note}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.signatureGrid}>
         <SignatureBox src={welfare?.src} stamp={welfare?.stamp} role="Head of Student Welfare" name={welfare?.name} date={welfare?.date} />
         <SignatureBox

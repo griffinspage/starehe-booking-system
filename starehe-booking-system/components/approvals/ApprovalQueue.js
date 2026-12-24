@@ -35,7 +35,7 @@ import BookingDetails from '@/components/approvals/BookingDetails';
 import SignatureChooser from '@/components/approvals/SignatureChooser';
 import StampButton from '@/components/approvals/StampButton';
 import StageProgress from '@/components/approvals/StageProgress';
-import { ROLE_LABELS, STAGE_TO_ROLE } from '@/utils/approvalStages';
+import { ROLE_LABELS, STAGE_TO_ROLE, APPROVAL_MODE, listRoles } from '@/utils/approvalStages';
 import { daysUntil, formatDate, formatDateTime, relativeDays, timeSince } from '@/utils/time';
 
 const SORTS = {
@@ -55,6 +55,28 @@ function initials(name) {
     .join('');
 }
 
+/** "Signed: SM2, SM4 · Still to sign: SM1, SM3" — who else has acted on this request. */
+function SignedLine({ item }) {
+  const signed = (item.chain || []).filter((c) => c.decision === 'approved').map((c) => c.role);
+  const others = item.othersWaiting || [];
+  if (!signed.length && !others.length) return null;
+  return (
+    <span className="mt-1.5 block text-[11px] text-ink-muted">
+      {signed.length > 0 && (
+        <>
+          Signed: <span className="font-semibold text-brand">{listRoles(signed)}</span>
+        </>
+      )}
+      {signed.length > 0 && others.length > 0 && <span className="mx-1.5 text-ink-faint">·</span>}
+      {others.length > 0 && (
+        <>
+          Also still to sign: <span className="font-semibold text-night">{listRoles(others)}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 function Meta({ icon: Icon, children, tone }) {
   return (
     <span className={clsx('inline-flex items-center gap-1.5 text-xs', tone || 'text-ink-muted')}>
@@ -67,6 +89,7 @@ function Meta({ icon: Icon, children, tone }) {
 /** Collapsed summary + expandable review/decision panel for one request. */
 function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId, saved, signatureHref, onDecided, onStale }) {
   const [comment, setComment] = useState('');
+  const [welfareNote, setWelfareNote] = useState(''); // Welfare's note to the patron on the requisition
   const [submitting, setSubmitting] = useState(null);
   const chooserRef = useRef(null);
   // The Head of Student Welfare signs the requisition form as well.
@@ -124,6 +147,7 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
           formData.append('requisitionSignature', requisitionSignature.blob, 'requisition-signature.png');
         }
         if (stampRequisition) formData.append('requisitionSignatureStamp', '1');
+        if (welfareNote.trim()) formData.append('welfareNote', welfareNote.trim());
       }
 
       const res = await fetch('/api/approvals/decide', { method: 'POST', body: formData });
@@ -146,7 +170,12 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
         notify.success('Final approval recorded', `“${item.functionName}” is fully approved and signed.`);
         watchDocuments({ bookingId: data.bookingId, kind: 'approved', functionName: item.functionName });
       } else if (decision === 'approved') {
-        notify.success('Approved and signed', 'The request has moved to the next approver.');
+        notify.success(
+          'Approved and signed',
+          APPROVAL_MODE === 'parallel'
+            ? 'Your signature is recorded. The patron and the other approvers have been told.'
+            : 'The request has moved to the next approver.'
+        );
       } else {
         notify.success('Request rejected', 'The patron has been notified with your reason.');
       }
@@ -199,6 +228,7 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
             </Meta>
             {item.venue && <Meta icon={LuMapPin}>{item.venue}</Meta>}
           </span>
+          <SignedLine item={item} />
         </span>
 
         <span className="hidden shrink-0 flex-col items-end gap-2 md:flex">
@@ -266,10 +296,26 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                       <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink">
                         <LuClipboardList className="h-4 w-4 text-navy-600" /> Sign the requisition form
                       </p>
-                      <p className="mb-3 text-xs text-ink-muted">Only you sign it. It then goes to the Kitchen Department.</p>
+                      <p className="mb-3 text-xs text-ink-muted">
+                        Only you sign it. It goes to the Kitchen Department, who sign it and send it to the patron.
+                      </p>
                       <SignatureChooser ref={requisitionChooserRef} saved={saved} signatureHref={signatureHref} />
                       <div className="mt-3">
                         <StampButton stamp={saved?.stamp} stamped={stampRequisition} onChange={setStampRequisition} stampHref={signatureHref} />
+                      </div>
+                      <div className="mt-4">
+                        <Textarea
+                          id={`welfare-note-${item.approvalId}`}
+                          label="Note to the patron (optional)"
+                          rows={2}
+                          maxLength={500}
+                          placeholder="e.g. The bus drivers have been told to be on standby from 8:00 am."
+                          value={welfareNote}
+                          onChange={(e) => setWelfareNote(e.target.value)}
+                        />
+                        <p className="mt-1 text-[11px] text-ink-faint">
+                          Printed on the requisition form. The kitchen sees it too. {welfareNote.length}/500
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -285,8 +331,8 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
 
                 {signsRequisition && (
                   <p className="mt-3 text-xs text-ink-muted">
-                    Approving sends the signed master list and requisition to the patron and the requisition to the kitchen at the
-                    same time. You can carry on working while they go out.
+                    Approving sends the signed master list to the patron and the requisition to the kitchen at the same time. The
+                    patron receives the requisition from the kitchen once they sign it. You can carry on working meanwhile.
                   </p>
                 )}
 
@@ -473,7 +519,7 @@ export default function ApprovalQueue({ stage }) {
             <p className="text-xs text-ink-muted">
               {loading
                 ? 'Checking for requests…'
-                : `${items.length} awaiting your decision${upstreamCount ? ` · ${upstreamCount} still with earlier approvers` : ''}`}
+                : `${items.length} awaiting your decision${upstreamCount ? ` · ${upstreamCount} still waiting for ${APPROVAL_MODE === 'parallel' ? 'the Senior Masters' : 'earlier approvers'}` : ''}`}
             </p>
           </div>
         </div>
@@ -517,7 +563,7 @@ export default function ApprovalQueue({ stage }) {
           {upstreamCount > 0 && (
             <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-ink-faint">
               <LuClock className="h-3.5 w-3.5" /> {upstreamCount} request{upstreamCount === 1 ? ' is' : 's are'} still
-              with earlier approvers.
+              waiting for {APPROVAL_MODE === 'parallel' ? 'the Senior Masters to sign' : 'earlier approvers'}.
             </p>
           )}
         </Card>

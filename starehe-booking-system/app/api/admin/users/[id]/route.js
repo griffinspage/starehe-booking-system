@@ -44,7 +44,10 @@ export async function PATCH(request, { params }) {
   if (fullName) updates.full_name = fullName;
 
   const { data, error } = await admin.from('users').update(updates).eq('id', params.id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/users/[id]:', error);
+    return NextResponse.json({ error: 'Could not update the user. Please try again.' }, { status: 500 });
+  }
 
   return NextResponse.json({ user: data });
 }
@@ -61,7 +64,10 @@ export async function DELETE(request, { params }) {
   const admin = createAdminClient();
 
   const { error: profileError } = await admin.from('users').delete().eq('id', params.id);
-  if (profileError) return NextResponse.json({ error: profileError.message }, { status: 500 });
+  if (profileError) {
+    console.error('admin/users/[id]:', profileError);
+    return NextResponse.json({ error: 'Could not delete the user. Please try again.' }, { status: 500 });
+  }
 
   await admin.auth.admin.deleteUser(params.id);
 

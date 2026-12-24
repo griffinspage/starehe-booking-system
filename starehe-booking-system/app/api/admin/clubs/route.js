@@ -41,8 +41,9 @@ const { data: patrons, error } = await admin
   .order('club_name', { ascending: true });
 
 if (error) {
+  console.error('admin/clubs:', error);
   return NextResponse.json(
-    { error: error.message },
+    { error: 'Could not load the clubs.' },
     { status: 500 }
   );
 }

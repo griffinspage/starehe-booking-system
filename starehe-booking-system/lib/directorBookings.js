@@ -2,7 +2,7 @@
 // Builds the Director's simplified view of every club-function booking.
 // Service-role client only; callers must have checked the Director role.
 
-import { APPROVAL_CHAIN, ROLE_LABELS } from '@/utils/approvalStages';
+import { APPROVAL_CHAIN, ROLE_LABELS, progressLine, waitingOn } from '@/utils/approvalStages';
 import { fetchAll } from '@/lib/director';
 import { activeBookingSuspensions, activeClubSuspensions } from '@/lib/suspensions';
 import { realPatronName } from '@/utils/patronName';
@@ -40,10 +40,11 @@ export function describeStage(booking, chain, submitted) {
     return { key: 'rejected', label: at ? `Rejected by ${ROLE_LABELS[at.role]}` : 'Rejected' };
   }
   if (!submitted) return { key: 'draft', label: 'Draft — requisition not yet submitted' };
-  const current = chain.find((c) => c.decision !== 'approved');
-  return current
-    ? { key: 'in_approval', label: `With ${ROLE_LABELS[current.role]}`, role: current.role }
-    : { key: 'in_approval', label: 'Awaiting final processing' };
+  // Everyone who can sign right now (several Senior Masters at once in parallel mode)
+  const roles = waitingOn(chain);
+  return roles.length
+    ? { key: 'in_approval', label: progressLine(chain), role: roles[0], roles }
+    : { key: 'in_approval', label: 'Awaiting final processing', roles: [] };
 }
 
 export async function listDirectorBookings(admin) {

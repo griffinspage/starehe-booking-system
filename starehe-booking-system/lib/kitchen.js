@@ -7,10 +7,11 @@
 // the master list itself.
 
 import { studentCounts } from '@/lib/studentCounts';
+import { documentsMessage } from '@/lib/publicMessages';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 
 export const KITCHEN_SETUP_MESSAGE =
-  "The Kitchen Department isn't set up yet. Ask the administrator to run database migration 05.";
+  "The Kitchen Department isn't set up yet. Please contact the system administrator.";
 
 /** Turns kitchen_orders rows into what the kitchen screens show. */
 export async function describeOrders(admin, orders) {
@@ -68,7 +69,7 @@ export async function describeOrders(admin, orders) {
       clearedBy: nameOf.get(o.cleared_by) || null,
       kitchenNote: o.kitchen_note || null,
       pdfStatus: o.pdf_status || null,
-      pdfError: o.pdf_error || null,
+      pdfError: documentsMessage('kitchen', o.pdf_status), // plain words only
       bookingNumber: b.booking_number,
       functionName: l.function_name || b.function_name,
       clubName: l.club_name || p.club_name || null,
@@ -95,6 +96,7 @@ export async function describeOrders(admin, orders) {
       },
       requirements: r.requirements_description || null,
       specialNotes: r.special_notes || null,
+      welfareNote: r.welfare_note || null, // Head of Student Welfare's note on the requisition
       welfareApprovedAt: welfareOf.get(o.booking_id)?.decided_at || null,
       suspension: suspension ? { reason: suspension.reason, suspendedAt: suspension.suspendedAt } : null,
     };

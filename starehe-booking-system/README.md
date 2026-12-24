@@ -24,24 +24,38 @@ resource of that type, creates an auto-approved booking, marks the resource
 **Club function**
 1. *Book Resource* — enforces the three-day rule (client and server). Creates
    the booking (`pending`, auto-numbered `SBMS-YYYY-NNNNNN`), a draft Master
-   List, and five approval rows: SM1 → SM2 → SM3 → SM4 → Welfare Head.
+   List, and five approval rows: SM1, SM2, SM3, SM4 and the Welfare Head.
 2. *Master List* — header (incl. Departure Time) and a Handsontable grid of
    attending students. Patrons can rename, add, reorder and delete columns
    (Admission No. and Student Name are required); the layout is stored in
    `master_lists.column_config`, custom values in `master_list_students.extra`.
 3. *Requisition* — resource checkboxes, requirements, return time, notes.
    Number of students and departure time are filled in from the master list
-   (server-side). Submitting enters the approval chain and notifies SM1.
-4. *Approvals* — each approver has a portal (`/approvals/<stage>`): dashboard,
+   (server-side). Submitting enters the approval chain and notifies all four
+   Senior Masters at once.
+4. *Approvals* — **SM1–SM4 sign in any order, at the same time**; the Head of
+   Student Welfare can sign only after all four have. The rule lives in one
+   place, `APPROVAL_MODE` in `utils/approvalStages.js` (`'parallel'`, or
+   `'sequential'` for the old SM1 → SM2 → SM3 → SM4 → Welfare queue); the
+   queue, the server checks, notifications and every progress display follow
+   it. After each signature the patron and the approvers still to sign are
+   notified who signed; the patron dashboard updates itself every 15 s while
+   a request is in approval (`components/nav/LiveRefresh.js`).
+   Each approver has a portal (`/approvals/<stage>`): dashboard,
    queue, history, saved signature and notifications. The queue shows only
-   submitted bookings whose earlier stages are all approved, as collapsed
+   submitted bookings this approver may sign now, as collapsed
    cards that expand into the full review. Approvers can flag students and
    sign with a saved signature or by hand, and press **Stamp** to add their
    saved office stamp (Signature & Stamp page; each document keeps its own
    copy in `signatures.stamp_path`, drawn over the signature on the PDF). A rejection at any stage rejects
    the booking.
 5. *Final approval* (Head of Student Welfare) — they sign **both** the master
-   list and the requisition form. The booking becomes `approved` and the
+   list and the requisition form, and can leave a note for the patron on the
+   requisition (`requisitions.welfare_note`, migration 09; only the server can
+   set it). The patron receives the **master list** now and the
+   **requisition once**, from the Kitchen Department after it signs — until
+   then My Bookings and a notification say "Waiting for the requisition form
+   from the Kitchen Dept" (the notification is removed when it arrives). The booking becomes `approved` and the
    request returns immediately; `lib/documents.js` then, in the background
    (`waitUntil`), at the same time:
    - sends the requisition and function details to the Kitchen Department
@@ -117,8 +131,10 @@ the resource into `maintenance` until an admin clears it.
 - The public teacher form (`api/bookings/teacher`) is rate limited per
   address, per email and overall, has a spam trap, strict input limits, and
   claims resources atomically (`lib/rateLimit.js`).
-- Non-admin API errors return plain messages; database details stay in the
-  server log.
+- API errors and document problems reach the browser only as short, plain
+  messages (`lib/publicMessages.js`); technical reasons stay in the server log
+  and `documents_error` / `pdf_error`, which are never sent to the browser.
+  Email-setting failures alert admins once a day in plain words.
 
 ## Code map
 

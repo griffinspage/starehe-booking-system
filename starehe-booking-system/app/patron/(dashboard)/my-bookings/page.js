@@ -166,10 +166,10 @@ export default function MyBookingsPage() {
                   {['approved', 'completed'].includes(b.status) && !b.pdf_path && (
                     <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
                       {b.documents_status === 'failed' ? (
-                        'Signed documents delayed — the Student Welfare Office has been alerted'
+                        'Signed master list delayed — the Student Welfare Office has been alerted'
                       ) : (
                         <>
-                          <LuLoaderCircle className="h-3.5 w-3.5 animate-spin" /> Preparing signed documents…
+                          <LuLoaderCircle className="h-3.5 w-3.5 animate-spin" /> Preparing the signed master list…
                         </>
                       )}
                     </span>
@@ -180,18 +180,24 @@ export default function MyBookingsPage() {
                         onClick={() => downloadPdf(b)}
                         className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface-muted"
                       >
-                        <LuDownload className="h-3.5 w-3.5" /> Signed documents
+                        <LuDownload className="h-3.5 w-3.5" /> Signed master list
                       </button>
                       {b.kitchen_pdf_path && (
                         <button
                           onClick={() => downloadPdf(b, 'kitchen')}
                           className="flex items-center gap-1.5 rounded-lg border border-brand-100 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand-100"
                         >
-                          <LuChefHat className="h-3.5 w-3.5" /> Kitchen-signed requisition
+                          <LuChefHat className="h-3.5 w-3.5" /> Signed requisition
                         </button>
                       )}
                       <ShareButtonAsync booking={b} getPdfUrl={getPdfUrl} />
                     </div>
+                  )}
+                  {/* The requisition comes once, from the Kitchen Department, after they sign it */}
+                  {b.status === 'approved' && !b.kitchen_pdf_path && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-gold-50 px-2.5 py-1 text-[11px] font-medium text-clay">
+                      <LuChefHat className="h-3.5 w-3.5" /> Waiting for the requisition form from the Kitchen Dept
+                    </span>
                   )}
                 </div>
               </div>

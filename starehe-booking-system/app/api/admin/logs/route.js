@@ -39,7 +39,10 @@ export async function GET(request) {
   if (action && action !== 'all') query = query.eq('action', action);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/logs:', error);
+    return NextResponse.json({ error: 'Could not load the activity log.' }, { status: 500 });
+  }
 
   return NextResponse.json({ logs: data || [] });
 }

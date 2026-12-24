@@ -29,7 +29,10 @@ export async function PATCH(request, { params }) {
   const admin = createAdminClient();
 
   const { data, error } = await admin.from('resources').update(updates).eq('id', params.id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/resources/[id]:', error);
+    return NextResponse.json({ error: 'Could not update the resource. Please try again.' }, { status: 500 });
+  }
 
   return NextResponse.json({ resource: data });
 }
@@ -41,7 +44,10 @@ export async function DELETE(request, { params }) {
 
   const admin = createAdminClient();
   const { error } = await admin.from('resources').delete().eq('id', params.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/resources/[id]:', error);
+    return NextResponse.json({ error: 'Could not delete the resource. Please try again.' }, { status: 500 });
+  }
 
   return NextResponse.json({ status: 'deleted' });
 }

@@ -19,7 +19,9 @@ import DownloadApprovedPdf from '@/components/dashboard/DownloadApprovedPdf';
 import ClubSuspendedNotice from '@/components/dashboard/ClubSuspendedNotice';
 import { ownClubSuspension } from '@/lib/suspensions';
 import { realPatronName } from '@/utils/patronName';
-import { APPROVAL_CHAIN, ROLE_LABELS } from '@/utils/approvalStages';
+import { APPROVAL_CHAIN, listRoles, progressLine } from '@/utils/approvalStages';
+import StageProgress from '@/components/approvals/StageProgress';
+import LiveRefresh from '@/components/nav/LiveRefresh';
 import { formatDate } from '@/utils/time';
 
 export const dynamic = 'force-dynamic';
@@ -70,26 +72,6 @@ function PanelLink({ href, children }) {
     <Link href={href} className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:text-brand-dark">
       {children} <LuArrowRight className="h-3.5 w-3.5" />
     </Link>
-  );
-}
-
-/** Five-segment bar: blue = signed, clay = with this approver now, grey = still to come. */
-function ChainBar({ chain }) {
-  const currentIndex = chain.findIndex((c) => c.decision !== 'approved');
-  return (
-    <div className="flex gap-1" aria-hidden="true">
-      {chain.map((c, i) => (
-        <span
-          key={c.role}
-          className={clsx(
-            'h-1.5 flex-1 rounded-full',
-            c.decision === 'approved' && 'bg-brand',
-            c.decision === 'rejected' && 'bg-ember',
-            c.decision !== 'approved' && c.decision !== 'rejected' && (i === currentIndex ? 'bg-clay' : 'bg-border')
-          )}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -151,8 +133,8 @@ export default async function DashboardPage() {
     .map((b) => {
       const chain = chainFor(b.id);
       const signed = chain.filter((c) => c.decision === 'approved').length;
-      const current = chain.find((c) => c.decision !== 'approved');
-      return { ...b, chain, signed, current, suspendedReason: suspendedReason.get(b.id) || null };
+      const signedBy = chain.filter((c) => c.decision === 'approved').map((c) => c.role);
+      return { ...b, chain, signed, signedBy, progress: progressLine(chain), suspendedReason: suspendedReason.get(b.id) || null };
     });
 
   // Drafts: booked, but the master list / requisition hasn't been sent yet.
@@ -187,6 +169,9 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {/* While requests are in approval, new signatures appear by themselves */}
+      <LiveRefresh active={inApproval.length > 0} />
+
       {/* Header */}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -288,18 +273,17 @@ export default async function DashboardPage() {
                     <p className="shrink-0 text-xs text-ink-faint">{formatDate(b.booking_date)}</p>
                   </div>
                   <div className="mt-3">
-                    <ChainBar chain={b.chain} />
+                    <StageProgress chain={b.chain} />
                   </div>
                   <div className="mt-2 flex items-center justify-between text-xs">
                     <span className="text-ink-muted">
                       {b.suspendedReason ? (
                         <span className="font-semibold text-ember">Suspended by Director — {b.suspendedReason}</span>
-                      ) : b.current ? (
-                        <>
-                          With <span className="font-semibold text-night">{ROLE_LABELS[b.current.role]}</span>
-                        </>
                       ) : (
-                        'All signatures in'
+                        <span className="font-semibold text-night">{b.progress}</span>
+                      )}
+                      {!b.suspendedReason && b.signedBy.length > 0 && (
+                        <span className="mt-0.5 block text-ink-faint">Signed by {listRoles(b.signedBy)}</span>
                       )}
                     </span>
                     <span className="font-medium text-ink-faint">{b.signed} of {APPROVAL_CHAIN.length} signed</span>

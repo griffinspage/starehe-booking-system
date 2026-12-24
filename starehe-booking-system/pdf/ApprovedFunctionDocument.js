@@ -1,6 +1,6 @@
 // pdf/ApprovedFunctionDocument.js
 // Server-only React-PDF template: cover, master list (all five signatures)
-// and the requisition form (signed by the Head of Student Welfare).
+// and, unless includeRequisition is false, the requisition form.
 // Rendered by lib/documents.js — never imported into a Client Component.
 
 import { Document, Page, Text, View } from '@react-pdf/renderer';
@@ -36,6 +36,7 @@ export default function ApprovedFunctionDocument({
   signerNames = {},
   requisitionSigner,
   kitchen = null,
+  includeRequisition = true,
 }) {
   const columns = normalizeColumns(masterList?.column_config);
 
@@ -117,14 +118,17 @@ export default function ApprovedFunctionDocument({
         <PageNumber />
       </Page>
 
-      {/* Requisition */}
-      <RequisitionPage
-        booking={booking}
-        masterList={masterList}
-        requisition={requisition}
-        welfare={requisitionSigner}
-        kitchen={kitchen}
-      />
+      {/* Requisition (left out of the patron's copy at Welfare sign-off: the
+          patron receives it from the Kitchen Department once signed) */}
+      {includeRequisition && (
+        <RequisitionPage
+          booking={booking}
+          masterList={masterList}
+          requisition={requisition}
+          welfare={requisitionSigner}
+          kitchen={kitchen}
+        />
+      )}
     </Document>
   );
 }

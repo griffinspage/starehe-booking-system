@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { firstRoles } from '@/utils/approvalStages';
 import { ownClubSuspension, CLUB_SUSPENDED_MESSAGE } from '@/lib/suspensions';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -157,20 +158,21 @@ export async function POST(request) {
       requisition = data;
     }
 
-    // First submission → the booking enters the approval chain; notify SM1.
+    // First submission → the booking enters the approval chain; notify every
+    // approver who can sign straight away (SM1–SM4 together in parallel mode).
     // Patrons can't read other users or write their notifications under RLS,
     // so this system step uses the service-role client.
     if (submit && !alreadySubmitted) {
       const admin = createAdminClient();
-      const [{ data: sm1Users }, { data: ml }] = await Promise.all([
-        admin.from('users').select('id').eq('role', 'sm1'),
+      const [{ data: firstUsers }, { data: ml }] = await Promise.all([
+        admin.from('users').select('id').in('role', firstRoles()),
         admin.from('master_lists').select('function_name, club_name').eq('booking_id', bookingId).maybeSingle(),
       ]);
       const what = ml?.function_name ? `"${ml.function_name}"${ml.club_name ? ` from ${ml.club_name}` : ''}` : 'A new club function';
 
-      if (sm1Users && sm1Users.length > 0) {
+      if (firstUsers && firstUsers.length > 0) {
         await admin.from('notifications').insert(
-          sm1Users.map((u) => ({
+          firstUsers.map((u) => ({
             user_id: u.id,
             booking_id: bookingId,
             type: 'pending_approval',

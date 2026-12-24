@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 // GET  — fetches the master list (+ its student rows) for a given bookingId.
 
 import { NextResponse } from 'next/server';
+import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createClient } from '@/lib/supabase/server';
 import { normalizeColumns } from '@/utils/masterListColumns';
 import { realPatronName } from '@/utils/patronName';
@@ -51,7 +52,7 @@ export async function GET(request) {
     patronName = realPatronName({ patronName: cp?.patron_name, fullName: u?.full_name, clubName: u?.club_name });
   }
 
-  return NextResponse.json({ booking, masterList, students, patronName });
+  return NextResponse.json({ booking: publicBooking(booking), masterList, students, patronName });
 }
 
 export async function POST(request) {

@@ -10,7 +10,7 @@ import Card from '@/components/ui/Card';
 import StatCard from '@/components/ui/StatCard';
 import StatusBadge from '@/components/ui/StatusBadge';
 import BrandLoader from '@/components/brand/BrandLoader';
-import { ROLE_LABELS, STAGE_TO_ROLE } from '@/utils/approvalStages';
+import { ROLE_LABELS, STAGE_TO_ROLE, APPROVAL_MODE, prerequisitesFor } from '@/utils/approvalStages';
 import { daysUntil, formatDate, formatDateTime, relativeDays, timeSince } from '@/utils/time';
 
 function greeting() {
@@ -62,6 +62,8 @@ function PanelLink({ href, children }) {
 export default function ApproverDashboard({ params }) {
   const { stage } = params;
   const role = STAGE_TO_ROLE[stage];
+  // Only stages that wait for others have an "on its way to you" count
+  const hasUpstream = prerequisitesFor(role).length > 0;
   const base = `/approvals/${stage}`;
   const [data, setData] = useState(null);
   const [hasSignature, setHasSignature] = useState(true);
@@ -155,7 +157,7 @@ export default function ApproverDashboard({ params }) {
       )}
 
       {/* Numbers at a glance */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={clsx('grid grid-cols-2 gap-4', hasUpstream ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
         <StatCard
           featured
           label="Awaiting you"
@@ -163,12 +165,14 @@ export default function ApproverDashboard({ params }) {
           hint={data.pendingCount ? 'Ready for your signature' : 'All caught up'}
           href={`${base}/queue`}
         />
-        <StatCard
-          label="With earlier approvers"
-          value={data.upstreamCount}
-          tone="pending"
-          hint="Will reach you next"
-        />
+        {hasUpstream && (
+          <StatCard
+            label={APPROVAL_MODE === 'parallel' ? 'Waiting for Senior Masters' : 'With earlier approvers'}
+            value={data.upstreamCount}
+            tone="pending"
+            hint="Will reach you next"
+          />
+        )}
         <StatCard label="Approved by you" value={data.approvedCount} tone="approved" hint="All time" href={`${base}/history`} />
         <StatCard label="Rejected by you" value={data.rejectedCount} tone="rejected" hint="All time" href={`${base}/history`} />
       </div>

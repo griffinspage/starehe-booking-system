@@ -44,7 +44,7 @@ export async function GET() {
       // Where requests are sitting right now, SM1 → Welfare
       byStage: ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head'].map((role) => ({
         role,
-        count: inApproval.filter((b) => b.stage.role === role).length,
+        count: inApproval.filter((b) => (b.stage.roles || []).includes(role)).length,
       })),
       upcoming: upcoming.slice(0, 5),
       suspended: bookings.filter((b) => b.suspension).slice(0, 5),

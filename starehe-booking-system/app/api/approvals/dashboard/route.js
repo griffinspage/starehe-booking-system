@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
 import { getRoleQueue, getSuspendedBookings } from '@/lib/approvals';
-import { APPROVAL_CHAIN, ROLE_ORDER } from '@/utils/approvalStages';
+import { APPROVAL_CHAIN, prerequisitesFor } from '@/utils/approvalStages';
 
 async function unreadCount(userId) {
   const supabase = await createClient(); // RLS: own notifications only
@@ -95,18 +95,18 @@ export async function GET(request) {
     // (fetched together with the response-time inputs below: one round trip)
     const bookingIds = [...new Set([...recent.map((r) => r.booking_id), ...upcoming.map((b) => b.id)])];
     const ids = recent.map((r) => r.booking_id);
-    const myOrder = ROLE_ORDER[role];
+    const prereqs = prerequisitesFor(role);
     const none = Promise.resolve({ data: [] });
     const [{ data: lists }, { data: prevRows }, { data: reqRows }] = await Promise.all([
       bookingIds.length
         ? admin.from('master_lists').select('booking_id, club_name').in('booking_id', bookingIds)
         : none,
-      ids.length && myOrder > 1
+      ids.length && prereqs.length
         ? admin
             .from('approvals')
             .select('booking_id, decided_at')
             .in('booking_id', ids)
-            .eq('sequence_order', myOrder - 1)
+            .in('approver_role', prereqs)
         : none,
       ids.length
         ? admin.from('requisitions').select('booking_id, submitted_at, updated_at').in('booking_id', ids)
@@ -115,16 +115,19 @@ export async function GET(request) {
     const clubOf = new Map((lists || []).map((l) => [l.booking_id, l.club_name]));
 
     // Average response time over the recent decisions: from when the booking
-    // reached this stage (previous approval, or requisition submission for
-    // SM1) until this stage decided.
+    // reached this stage (the last signature it was waiting for, or the
+    // requisition submission when it waits for nobody) until this stage decided.
     let avgResponseHours = null;
     if (recent.length > 0) {
-      const prevAt = new Map((prevRows || []).map((p) => [p.booking_id, p.decided_at]));
+      const prevAt = new Map();
+      for (const p of prevRows || []) {
+        if (p.decided_at && String(p.decided_at) > String(prevAt.get(p.booking_id) || '')) prevAt.set(p.booking_id, p.decided_at);
+      }
       const reqAt = new Map((reqRows || []).map((r) => [r.booking_id, r.submitted_at || r.updated_at]));
 
       const durations = recent
         .map((r) => {
-          const start = myOrder > 1 ? prevAt.get(r.booking_id) : reqAt.get(r.booking_id);
+          const start = prereqs.length ? prevAt.get(r.booking_id) : reqAt.get(r.booking_id);
           if (!start || !r.decided_at) return null;
           const hours = (new Date(r.decided_at) - new Date(start)) / 3600000;
           return hours >= 0 ? hours : null;

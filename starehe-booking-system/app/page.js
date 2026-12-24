@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
+import { APPROVAL_CHAIN, APPROVAL_MODE, ROLE_SHORT, prerequisitesFor } from '@/utils/approvalStages';
 import {
   LuArrowRight,
   LuArrowUpRight,
@@ -20,11 +21,15 @@ const STEPS = [
   { icon: LuCalendarCheck, title: 'Book the resources', text: 'At least three days before the function.' },
   { icon: LuTable, title: 'Master list', text: 'The students attending and the departure time.' },
   { icon: LuClipboardList, title: 'Requisition', text: 'Buses, projectors, labs and the return time.' },
-  { icon: LuSignature, title: 'Five signatures, in order', text: null },
+  {
+    icon: LuSignature,
+    title: APPROVAL_MODE === 'parallel' ? 'Four Senior Masters together, then Welfare' : 'Five signatures, in order',
+    text: null,
+  },
   { icon: LuFileCheck, title: 'Signed PDF', text: 'Emailed to the patron, ready to share.' },
 ];
 
-const CHAIN = ['SM1', 'SM2', 'SM3', 'SM4', 'Welfare'];
+const CHAIN = APPROVAL_CHAIN.map((role) => ({ role, label: ROLE_SHORT[role] }));
 
 const AUDIENCES = [
   {
@@ -154,9 +159,11 @@ export default function LandingPage() {
                         ) : (
                           <div className="mt-2.5 flex flex-wrap items-center gap-1">
                             {CHAIN.map((c, idx) => (
-                              <span key={c} className="flex items-center gap-1">
-                                <span className="rounded-md bg-white/[0.06] px-1.5 py-1 text-[10.5px] font-semibold text-white/80">{c}</span>
-                                {idx < CHAIN.length - 1 && <LuArrowRight className="h-3 w-3 text-ember" />}
+                              <span key={c.role} className="flex items-center gap-1">
+                                <span className="rounded-md bg-white/[0.06] px-1.5 py-1 text-[10.5px] font-semibold text-white/80">{c.label}</span>
+                                {idx < CHAIN.length - 1 && prerequisitesFor(CHAIN[idx + 1].role).includes(c.role) && (
+                                  <LuArrowRight className="h-3 w-3 text-ember" />
+                                )}
                               </span>
                             ))}
                           </div>

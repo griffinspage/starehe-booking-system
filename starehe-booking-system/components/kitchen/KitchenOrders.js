@@ -223,7 +223,7 @@ function PendingCard({ item, expanded, onToggle, saved, onCleared }) {
           <NeedsChips needs={item.needs} />
         </div>
 
-        {(item.requirements || item.specialNotes) && (
+        {(item.requirements || item.specialNotes || item.welfareNote) && (
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             {item.requirements && (
               <div className="rounded-lg border border-border bg-surface-panel px-3 py-2.5">
@@ -239,6 +239,14 @@ function PendingCard({ item, expanded, onToggle, saved, onCleared }) {
                   <LuStickyNote className="h-3.5 w-3.5" /> Special notes from the patron
                 </p>
                 <p className="whitespace-pre-line text-sm text-ink">{item.specialNotes}</p>
+              </div>
+            )}
+            {item.welfareNote && (
+              <div className="rounded-lg border border-brand-100 bg-brand-50 px-3 py-2.5">
+                <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand">
+                  <LuStickyNote className="h-3.5 w-3.5" /> Note from the Head of Student Welfare
+                </p>
+                <p className="whitespace-pre-line text-sm text-ink">{item.welfareNote}</p>
               </div>
             )}
           </div>

@@ -31,7 +31,10 @@ export async function GET() {
     .order('resource_type', { ascending: true })
     .order('identifier', { ascending: true });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/resources:', error);
+    return NextResponse.json({ error: 'Could not load the resources.' }, { status: 500 });
+  }
 
   return NextResponse.json({ resources: data || [] });
 }
@@ -55,7 +58,10 @@ export async function POST(request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('admin/resources:', error);
+    return NextResponse.json({ error: 'Could not save the resource. Please try again.' }, { status: 500 });
+  }
 
   return NextResponse.json({ resource: data }, { status: 201 });
 }

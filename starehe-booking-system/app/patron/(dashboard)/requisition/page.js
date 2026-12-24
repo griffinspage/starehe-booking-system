@@ -1,6 +1,7 @@
 'use client';
 
 import { clearClientCache } from '@/lib/clientCache';
+import { APPROVAL_MODE } from '@/utils/approvalStages';
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import notify from '@/lib/notify';
@@ -134,7 +135,12 @@ function RequisitionContent() {
     }
     const ok = await save(true);
     if (ok) {
-      notify.success('Sent for approval', 'Senior Master 1 has been notified. You can follow progress on your dashboard.');
+      notify.success(
+        'Sent for approval',
+        APPROVAL_MODE === 'parallel'
+          ? 'All four Senior Masters have been notified. Follow who has signed on your dashboard.'
+          : 'Senior Master 1 has been notified. You can follow progress on your dashboard.'
+      );
       clearClientCache('/api/bookings/mine');
       router.refresh(); // dashboard must not come from the 30 s page cache
       router.push('/patron/my-bookings');

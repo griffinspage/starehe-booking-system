@@ -18,18 +18,19 @@ const active = new Map(); // `${kind}:${bookingId}` → stop()
 const POLL_MS = [1500, 2000, 2500, 3000]; // then every 3 s
 const GIVE_UP_MS = 2 * 60 * 1000;
 
+// Short and plain on purpose: no technical detail ever reaches the screen.
 const COPY = {
   approved: {
-    working: ['Sending the signed documents', 'Emailing the patron and sending the requisition to the kitchen…'],
-    ready: ['Documents delivered', 'The signed master list and requisition were emailed to the patron, and the kitchen has the requisition.'],
-    emailFailed: ['Approved — email not delivered', 'The patron can download the signed documents from their portal.'],
-    failed: ["Approved — documents didn't go out", 'Your approval is saved.'],
+    working: ['Sending…', 'Master list to the patron, requisition to the kitchen.'],
+    ready: ['Sent', 'The patron has the signed master list and the kitchen has the requisition.'],
+    emailFailed: ['Approved — not emailed', 'The patron can download it from their portal.'],
+    failed: ["Approved — documents didn't go out", 'Your approval is saved. Please try again.'],
   },
   kitchen: {
-    working: ['Sending the signed requisition', 'Emailing the kitchen-signed copy to the patron…'],
-    ready: ['Sent to the patron', 'The kitchen-signed requisition was emailed to the patron.'],
-    emailFailed: ['Cleared — email not delivered', 'The patron can download the signed requisition from their portal.'],
-    failed: ["Cleared — signed copy didn't go out", 'Your sign-off is saved.'],
+    working: ['Sending…', 'Signed requisition to the patron.'],
+    ready: ['Sent', 'The patron has the signed requisition.'],
+    emailFailed: ['Signed — not emailed', 'The patron can download it from their portal.'],
+    failed: ["Signed — copy didn't go out", 'Your signature is saved. Please try again.'],
   },
 };
 
@@ -102,7 +103,7 @@ export function watchDocuments({ bookingId, kind = 'approved', functionName, onS
         return finish(result);
       }
       if (result.status === 'email_failed') {
-        notify.warning(copy.emailFailed[0], [copy.emailFailed[1], result.error].filter(Boolean).join(' '), {
+        notify.warning(copy.emailFailed[0], copy.emailFailed[1], {
           id,
           duration: 15000,
           action: { label: 'Try the email again', onClick: retry },
@@ -110,7 +111,7 @@ export function watchDocuments({ bookingId, kind = 'approved', functionName, onS
         return finish(result);
       }
       if (result.status === 'failed') {
-        notify.error(copy.failed[0], [copy.failed[1], result.error].filter(Boolean).join(' '), {
+        notify.error(copy.failed[0], copy.failed[1], {
           id,
           duration: 20000,
           action: { label: 'Retry now', onClick: retry },

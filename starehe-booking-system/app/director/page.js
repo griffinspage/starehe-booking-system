@@ -178,7 +178,7 @@ export default function DirectorOverview() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Pipeline */}
-        <Panel title="Where requests are now" className="lg:col-span-2" action={<PanelLink href="/director/bookings?view=in_approval">Follow the queue</PanelLink>}>
+        <Panel title="Waiting on each approver" className="lg:col-span-2" action={<PanelLink href="/director/bookings?view=in_approval">Follow the queue</PanelLink>}>
           <div className="grid grid-cols-5 gap-2 px-5 pb-5 pt-3">
             {byStage.map((s, i) => (
               <div key={s.role} className="flex flex-col" title={`${ROLE_LABELS[s.role]}: ${s.count}`}>
