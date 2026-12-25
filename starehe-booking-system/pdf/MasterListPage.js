@@ -2,12 +2,13 @@
 // Server-only React-PDF page: the signed master list, printed in the form
 // template the patron chose (see utils/masterListTemplates):
 //   - Simple list: the original plain layout
-//   - Starehe movement form: crest + school header, form fields, table
+//   - Starehe movement form: crest + school header + CNS logo, form
+//     fields, table, department footer
 //   - Kenya Music Festival form: headed form with extra sections
 //   - Custom: the patron's cleaned header picture + their fields/columns
 // Every template ends with the school's approval signatures.
 
-import { Image, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import { Image, Page, Text, View, StyleSheet, Svg, Path, Circle } from '@react-pdf/renderer';
 import { cellValue, normalizeColumns } from '@/utils/masterListColumns';
 import { formatTime12h, formatDate } from '@/utils/time';
 import {
@@ -30,6 +31,8 @@ const ROLE_LABELS = {
 };
 
 const LINE = '#1f2937';
+const CNS_BLUE = '#0245A5';
+const CNS_RED = '#DB2E05';
 
 const t = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
@@ -67,7 +70,56 @@ const t = StyleSheet.create({
   stampBox: { width: 150, height: 60, border: `0.6 dashed ${LINE}`, marginTop: 2 },
   approvalsTitle: { fontSize: 8, fontFamily: 'Helvetica-Bold', letterSpacing: 1.1, marginTop: 18, color: '#0245A5' },
   legend: { fontSize: 7, color: '#5b6472', marginTop: 4 },
+  footerBlock: { marginTop: 14, alignItems: 'center' },
+  footerLine: { fontFamily: 'Times-BoldItalic', fontSize: 17, color: INK, textAlign: 'center', marginBottom: 2 },
 });
+
+/**
+ * The CNS department logo: a ring that is half blue, half red, with
+ * "CNS" in blue and red inside (drawn, so it stays sharp when printed).
+ */
+function CnsLogo({ size = 58 }) {
+  const c = size / 2;
+  const r = c - 3.5;
+  const inner = r - 5;
+  return (
+    <View style={{ width: size, height: size, position: 'relative' }}>
+      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ position: 'absolute', top: 0, left: 0 }}>
+        <Circle cx={c} cy={c} r={r} fill="#ffffff" />
+        <Path d={`M ${c} ${c - r} A ${r} ${r} 0 0 0 ${c} ${c + r}`} stroke={CNS_BLUE} strokeWidth={5} fill="none" />
+        <Path d={`M ${c} ${c - r} A ${r} ${r} 0 0 1 ${c} ${c + r}`} stroke={CNS_RED} strokeWidth={5} fill="none" />
+        <Path d={`M ${c} ${c - inner} A ${inner} ${inner} 0 0 0 ${c} ${c + inner}`} stroke={CNS_RED} strokeWidth={1} fill="none" />
+        <Path d={`M ${c} ${c - inner} A ${inner} ${inner} 0 0 1 ${c} ${c + inner}`} stroke={CNS_BLUE} strokeWidth={1} fill="none" />
+      </Svg>
+      <Text
+        style={{
+          position: 'absolute',
+          top: c - size * 0.15,
+          left: 0,
+          width: size,
+          textAlign: 'center',
+          fontFamily: 'Helvetica-Bold',
+          fontSize: size * 0.3,
+        }}
+      >
+        <Text style={{ color: CNS_BLUE }}>C</Text>
+        <Text style={{ color: CNS_RED }}>N</Text>
+        <Text style={{ color: CNS_BLUE }}>S</Text>
+      </Text>
+    </View>
+  );
+}
+
+function FooterLines({ lines }) {
+  if (!lines?.length) return null;
+  return (
+    <View style={t.footerBlock} wrap={false}>
+      {lines.map((line, i) => (
+        <Text key={i} style={t.footerLine}>{line}</Text>
+      ))}
+    </View>
+  );
+}
 
 /** "16 October 2026" (dates are stored as YYYY-MM-DD). */
 function longDate(value) {
@@ -183,7 +235,7 @@ function Header({ layout, headerImage }) {
         <View style={t.headerText}>
           <HeaderLines lines={header.lines} />
         </View>
-        <View style={t.side} />
+        {header.rightLogo === 'cns' ? <CnsLogo /> : <View style={t.side} />}
       </View>
     );
   }
@@ -423,6 +475,7 @@ export default function MasterListPage({
       {layout.fields?.length ? <View style={t.rule} /> : null}
       <Fields layout={layout} masterList={masterList} data={data} participants={participants} />
       <StudentTable layout={layout} columns={columns} students={list} />
+      <FooterLines lines={layout.footerLines} />
       <Sections layout={layout} data={data} students={list} />
       <Approvals approvals={approvals} signatureSrc={signatureSrc} stampSrc={stampSrc} signerNames={signerNames} titled />
       <Footer />

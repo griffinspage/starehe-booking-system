@@ -31,6 +31,27 @@ function HeaderLines({ lines }) {
   ));
 }
 
+/** CNS department logo: half-blue, half-red ring with "CNS" in blue and red. */
+function CnsLogo({ size = 58 }) {
+  const c = size / 2;
+  const r = c - 3.5;
+  const inner = r - 5;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" aria-label="CNS">
+      <circle cx={c} cy={c} r={r} fill="#fff" />
+      <path d={`M ${c} ${c - r} A ${r} ${r} 0 0 0 ${c} ${c + r}`} stroke="#0245A5" strokeWidth="5" fill="none" />
+      <path d={`M ${c} ${c - r} A ${r} ${r} 0 0 1 ${c} ${c + r}`} stroke="#DB2E05" strokeWidth="5" fill="none" />
+      <path d={`M ${c} ${c - inner} A ${inner} ${inner} 0 0 0 ${c} ${c + inner}`} stroke="#DB2E05" strokeWidth="1" fill="none" />
+      <path d={`M ${c} ${c - inner} A ${inner} ${inner} 0 0 1 ${c} ${c + inner}`} stroke="#0245A5" strokeWidth="1" fill="none" />
+      <text x={c} y={c} textAnchor="middle" dominantBaseline="central" fontFamily="Helvetica, Arial, sans-serif" fontWeight="700" fontSize={size * 0.3}>
+        <tspan fill="#0245A5">C</tspan>
+        <tspan fill="#DB2E05">N</tspan>
+        <tspan fill="#0245A5">S</tspan>
+      </text>
+    </svg>
+  );
+}
+
 function Header({ layout, imageUrl }) {
   const header = layout.header || {};
   if (header.kind === 'image' && imageUrl) {
@@ -45,7 +66,7 @@ function Header({ layout, imageUrl }) {
         <div className="flex-1 text-center">
           <HeaderLines lines={header.lines} />
         </div>
-        <div className="w-[58px] shrink-0" />
+        {header.rightLogo === 'cns' ? <CnsLogo /> : <div className="w-[58px] shrink-0" />}
       </div>
     );
   }
@@ -170,6 +191,14 @@ export default function TemplatePreview({ layout, columns, values = {}, rows = [
           ))}
         </tbody>
       </table>
+
+      {layout.footerLines?.length ? (
+        <div className="mt-3 text-center" style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}>
+          {layout.footerLines.map((line, i) => (
+            <p key={i} className="text-[16px] font-bold italic leading-tight">{line}</p>
+          ))}
+        </div>
+      ) : null}
 
       {(layout.sections || []).map((s, i) => {
         if (s.type === 'counts') {

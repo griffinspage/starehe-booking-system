@@ -65,7 +65,24 @@ export const bookResourceSchema = z.object({
     .min(1, 'Select at least one resource'),
   quantity: z.coerce.number().int().positive('Enter a quantity'),
   specialRequirements: z.string().optional(),
+  // The day the students come back (same day = a one-day function).
+  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select the return date'),
+}).superRefine((v, ctx) => {
+  const days = tripDays(v.functionDate, v.returnDate);
+  if (days === null) return;
+  if (days < 1) ctx.addIssue({ code: 'custom', path: ['returnDate'], message: 'The return date can’t be before the function date.' });
+  else if (days > MAX_TRIP_DAYS) ctx.addIssue({ code: 'custom', path: ['returnDate'], message: `A function can last at most ${MAX_TRIP_DAYS} days.` });
 });
+
+export const MAX_TRIP_DAYS = 60;
+
+/** Days away, counting both the departure and the return day (16th → 16th = 1). Null if a date is missing. */
+export function tripDays(from, to) {
+  const a = Date.parse(`${String(from || '').slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(to || '').slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  return Math.round((b - a) / 86400000) + 1;
+}
 
 export const requisitionSchema = z.object({
   needsBus: z.boolean().optional(),

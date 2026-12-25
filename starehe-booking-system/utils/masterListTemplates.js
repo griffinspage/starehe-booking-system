@@ -91,9 +91,10 @@ const SIMPLE = {
 const STAREHE_MOVEMENT = {
   key: 'starehe_movement',
   name: 'Starehe movement form',
-  description: 'School header with the crest, club, venue, event and dates, then name, file no., house, class and signature.',
+  description: 'School header with the crest and CNS logo, club, venue, event and dates, then name, file no., house, class and signature.',
   header: {
     kind: 'crest',
+    rightLogo: 'cns', // the CNS department logo, in the school's red and blue
     lines: [
       { text: "STAREHE BOYS' CENTRE AND SCHOOL", style: 'title' },
       { text: 'P. O. BOX 30178-00100 GPO', style: 'heading' },
@@ -119,6 +120,8 @@ const STAREHE_MOVEMENT = {
     { key: 'class', label: 'CLASS', builtin: true },
     { key: 'x_signature', label: 'SIGNATURE', builtin: false },
   ],
+  // Printed under the student table, as on the paper form (no year)
+  footerLines: ['DEPARTMENT OF OUTDOOR ACTIVITIES', 'CNS DEPARTMENT'],
   sections: [],
 };
 

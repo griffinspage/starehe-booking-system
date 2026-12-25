@@ -90,6 +90,7 @@ function MasterListContent() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewRows, setPreviewRows] = useState([]);
   const [needsPrincipal, setNeedsPrincipal] = useState(false);
+  const [bookingReturnDate, setBookingReturnDate] = useState('');
 
   const templateOptions = useMemo(() => {
     const builtins = BUILTIN_TEMPLATES.map((t) => ({ key: t.key, name: t.name, description: t.description, layout: t }));
@@ -139,9 +140,13 @@ function MasterListContent() {
           });
         }
 
-        // Which template: the saved one; lists made before templates → simple;
-        // a brand-new list starts on the Starehe movement form.
-        const key = ml?.template_key || (ml ? SIMPLE_KEY : DEFAULT_TEMPLATE_KEY);
+        // Which template: the saved one; lists already saved before templates
+        // existed (they have a column layout but no template) → simple; a list
+        // not yet filled in starts on the Starehe movement form.
+        const key = ml?.template_key || (ml?.column_config ? SIMPLE_KEY : DEFAULT_TEMPLATE_KEY);
+        // "TO" date on the forms: the return date given when booking
+        const returnDate = data.booking?.return_date || ml?.template_data?.fields?.end_date || functionDate;
+        setBookingReturnDate(returnDate);
         const found =
           getBuiltinTemplate(key) ||
           (templates.custom || []).find((t) => t.key === key)?.layout ||
@@ -150,7 +155,7 @@ function MasterListContent() {
         const startLayout = found || getBuiltinTemplate(SIMPLE_KEY);
         if (data.layout && !getBuiltinTemplate(data.layout.key)) setSavedLayout(data.layout);
         setTemplateKey(startKey);
-        setTemplateData(initialTemplateData(startLayout, ml?.template_data, { teacherInCharge, functionDate }));
+        setTemplateData(initialTemplateData(startLayout, ml?.template_data, { teacherInCharge, functionDate: returnDate }));
 
         if (ml?.column_config) setColumns(normalizeColumns(ml.column_config));
         else setColumns(normalizeColumns(startLayout.columns));
@@ -174,7 +179,7 @@ function MasterListContent() {
     for (const col of columns) if (!keep.has(col.key)) gridRef.current?.clearColumn(col.key);
     setColumns(nextColumns);
     setTemplateData((d) =>
-      initialTemplateData(next, d, { teacherInCharge: header.teacherInCharge, functionDate: header.functionDate })
+      initialTemplateData(next, d, { teacherInCharge: header.teacherInCharge, functionDate: bookingReturnDate || header.functionDate })
     );
     setTemplateKey(option.key);
   }

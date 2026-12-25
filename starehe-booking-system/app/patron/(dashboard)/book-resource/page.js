@@ -11,7 +11,7 @@ import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
 import BrandLoader from '@/components/brand/BrandLoader';
 import ClubSuspendedNotice from '@/components/dashboard/ClubSuspendedNotice';
-import { bookResourceSchema, validateThreeDayRule } from '@/utils/validation';
+import { bookResourceSchema, tripDays, validateThreeDayRule } from '@/utils/validation';
 
 const RESOURCE_OPTIONS = [
   { value: 'projector', label: 'Projector', icon: LuProjector },
@@ -51,6 +51,15 @@ export default function BookResourcePage() {
   });
 
   const functionDate = watch('functionDate');
+  const returnDate = watch('returnDate');
+  const days = tripDays(functionDate, returnDate);
+
+  // Same-day return by default; keep the return date from falling before the function date.
+  useEffect(() => {
+    if (!functionDate) return;
+    if (!returnDate || returnDate < functionDate) setValue('returnDate', functionDate, { shouldValidate: !!returnDate });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [functionDate]);
   const selectedResources = watch('resources') || [];
 
   useEffect(() => {
@@ -147,8 +156,20 @@ export default function BookResourcePage() {
               {...register('functionDate')}
             />
           </div>
-          <Input id="venue" label="Venue" placeholder="e.g. Main Hall" error={errors.venue?.message} {...register('venue')} />
+          <div>
+            <Input
+              id="returnDate"
+              type="date"
+              label="Return Date"
+              min={functionDate || undefined}
+              error={errors.returnDate?.message}
+              hint={days && days > 0 ? `Number of days: ${days}${days === 1 ? ' (back the same day)' : ''}` : 'The day the students come back.'}
+              {...register('returnDate')}
+            />
+          </div>
         </div>
+
+        <Input id="venue" label="Venue" placeholder="e.g. Main Hall" error={errors.venue?.message} {...register('venue')} />
 
         {dateWarning && (
           <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-status-rejected">

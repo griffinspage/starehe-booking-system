@@ -61,6 +61,7 @@ export async function POST(request) {
       resources,
       quantity,
       specialRequirements,
+      returnDate,
     } = parsed.data;
 
     const { valid, message } =
@@ -91,13 +92,9 @@ export async function POST(request) {
     }
 
     // Create the booking
-    const {
-      data: booking,
-      error: bookingError,
-    } = await supabase
-      .from('bookings')
-      .insert({
+    const bookingRow = {
         ...(needsPrincipal ? { needs_principal: true } : {}),
+        return_date: returnDate,
         booking_type: 'club_function',
         club_patron_id: user.id,
         function_name: functionName,
@@ -110,9 +107,15 @@ export async function POST(request) {
         special_requirements:
           specialRequirements || null,
         status: 'pending',
-      })
-      .select()
-      .single();
+    };
+    const insertBooking = (row) => supabase.from('bookings').insert(row).select().single();
+    let { data: booking, error: bookingError } = await insertBooking(bookingRow);
+    // Before migration 12 there is no return_date column: the return date
+    // is still kept on the master list (below).
+    if (bookingError && ['42703', 'PGRST204'].includes(bookingError.code) && String(bookingError.message || '').includes('return_date')) {
+      const { return_date: _omit, ...withoutReturn } = bookingRow;
+      ({ data: booking, error: bookingError } = await insertBooking(withoutReturn));
+    }
 
     if (bookingError) {
       // Before migration 11 the column doesn't exist yet.
@@ -139,6 +142,8 @@ export async function POST(request) {
         purpose,
         expected_students: expectedStudents,
         status: 'draft',
+        // The return date fills "TO" / "NO. OF DAYS" on the master list form
+        template_data: { fields: { end_date: returnDate }, tables: {} },
       });
 
     if (masterListError) {

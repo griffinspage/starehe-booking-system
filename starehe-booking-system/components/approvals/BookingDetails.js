@@ -17,6 +17,7 @@ import { formatDate, formatDateTime, formatTime12h, relativeDays, daysUntil } fr
 import { cellValue, isAttendanceKey, normalizeColumns } from '@/utils/masterListColumns';
 import { ROLE_LABELS } from '@/utils/approvalStages';
 import { inputFields, isSimpleLayout, layoutOfMasterList, tableSections } from '@/utils/masterListTemplates';
+import { tripDays } from '@/utils/validation';
 
 const REQUISITION_LABELS = [
   ['needs_bus', 'Bus'],
@@ -76,7 +77,7 @@ function TemplateFields({ masterList }) {
   if (!masterList?.template_key) return null;
   const layout = layoutOfMasterList(masterList);
   const data = masterList.template_data || {};
-  const fields = isSimpleLayout(layout) ? [] : inputFields(layout).filter((f) => data.fields?.[f.key]);
+  const fields = isSimpleLayout(layout) ? [] : inputFields(layout).filter((f) => f.source !== 'end_date' && data.fields?.[f.key]) // return date is shown above;
   const tables = tableSections(layout)
     .map((t) => ({ t, rows: (data.tables?.[t.id] || []).filter((r) => t.columns.some((c) => r?.[c.key])) }))
     .filter((x) => x.rows.length);
@@ -111,6 +112,8 @@ export default function BookingDetails({ data, onFlag, flaggingId }) {
   const columns = normalizeColumns(masterList?.column_config);
   const functionDate = masterList?.function_date || booking.booking_date;
   const days = daysUntil(functionDate);
+  const returnDate = booking.return_date || masterList?.template_data?.fields?.end_date || null;
+  const daysAway = returnDate ? tripDays(functionDate, returnDate) : null;
   const resources = REQUISITION_LABELS.filter(([key]) => requisition?.[key]);
   const flaggedCount = students.filter((s) => s.flag_type).length;
 
@@ -155,6 +158,16 @@ export default function BookingDetails({ data, onFlag, flaggingId }) {
               <span className={clsx('ml-1.5 text-xs font-medium', days <= 3 ? 'text-status-rejected' : 'text-ink-faint')}>
                 ({relativeDays(functionDate)})
               </span>
+            )}
+          </Field>
+          <Field label="Return date">
+            {returnDate ? (
+              <>
+                {formatDate(returnDate)}
+                {daysAway ? <span className="ml-1.5 text-xs text-ink-faint">({daysAway} day{daysAway === 1 ? '' : 's'})</span> : null}
+              </>
+            ) : (
+              'Same day'
             )}
           </Field>
           <Field label="Venue">{masterList?.venue || booking.venue}</Field>
