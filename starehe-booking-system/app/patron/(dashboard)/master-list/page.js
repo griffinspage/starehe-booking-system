@@ -90,6 +90,7 @@ function MasterListContent() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewRows, setPreviewRows] = useState([]);
   const [needsPrincipal, setNeedsPrincipal] = useState(false);
+  const [needsDirector, setNeedsDirector] = useState(false);
   const [bookingReturnDate, setBookingReturnDate] = useState('');
 
   const templateOptions = useMemo(() => {
@@ -129,6 +130,7 @@ function MasterListContent() {
 
         if (data.booking) {
           setNeedsPrincipal(!!data.booking.needs_principal);
+          setNeedsDirector(!!data.booking.needs_director);
           setHeader({
             functionName: ml?.function_name || data.booking.function_name || '',
             clubName: ml?.club_name || '',
@@ -499,7 +501,11 @@ function MasterListContent() {
           Reserved for the approval chain — each signatory signs electronically once this master list reaches them.
         </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {[...SIGNATORIES, ...(needsPrincipal ? [{ role: 'principal', label: 'Principal' }] : [])].map((s) => (
+          {[
+            ...SIGNATORIES,
+            ...(needsPrincipal ? [{ role: 'principal', label: 'Principal' }] : []),
+            ...(needsDirector ? [{ role: 'director', label: 'Director' }] : []),
+          ].map((s) => (
             <div key={s.role} className="rounded-lg border border-dashed border-border p-4 text-center">
               <div className="mb-3 h-14 rounded-md bg-surface-muted" />
               <p className="text-xs font-medium text-ink">{s.label}</p>

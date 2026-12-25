@@ -39,6 +39,8 @@ export async function POST(request) {
     const body = await request.json();
     // The patron's choice: does this function also need the Principal's approval?
     const needsPrincipal = body?.needsPrincipal === true;
+    // …and the Director's (who then signs last, both forms)
+    const needsDirector = body?.needsDirector === true;
 
     const parsed = bookResourceSchema.safeParse(body);
 
@@ -94,6 +96,7 @@ export async function POST(request) {
     // Create the booking
     const bookingRow = {
         ...(needsPrincipal ? { needs_principal: true } : {}),
+        ...(needsDirector ? { needs_director: true } : {}),
         return_date: returnDate,
         booking_type: 'club_function',
         club_patron_id: user.id,
@@ -118,10 +121,11 @@ export async function POST(request) {
     }
 
     if (bookingError) {
-      // Before migration 11 the column doesn't exist yet.
-      if (needsPrincipal && ['42703', 'PGRST204'].includes(bookingError.code)) {
+      // Before migrations 11 / 13 these columns don't exist yet.
+      if ((needsPrincipal || needsDirector) && ['42703', 'PGRST204'].includes(bookingError.code)) {
+        const which = String(bookingError.message || '').includes('needs_director') ? 'Director' : 'Principal';
         return NextResponse.json(
-          { error: "Principal approval isn't available yet. Book without it, or try again later." },
+          { error: `${which} approval isn't available yet. Book without it, or try again later.` },
           { status: 503 }
         );
       }
@@ -151,7 +155,7 @@ export async function POST(request) {
     }
 
     // Seed the approval chain: the five standard stages, plus the
-    // Principal when the patron asked for the Principal's approval.
+    // Principal and/or the Director when the patron asked for them.
     const chain = [
       { role: 'sm1', order: 1 },
       { role: 'sm2', order: 2 },
@@ -159,6 +163,7 @@ export async function POST(request) {
       { role: 'sm4', order: 4 },
       { role: 'welfare_head', order: 5 },
       ...(needsPrincipal ? [{ role: 'principal', order: 6 }] : []),
+      ...(needsDirector ? [{ role: 'director', order: 7 }] : []),
     ];
 
     // Use the service-role client because approval records

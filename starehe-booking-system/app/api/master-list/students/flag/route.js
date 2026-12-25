@@ -11,7 +11,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { activeBookingSuspensions } from '@/lib/suspensions';
 
-const APPROVER_ROLES = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'principal', 'admin'];
+const APPROVER_ROLES = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head', 'principal', 'director', 'admin'];
 
 export async function PATCH(request) {
   const supabase = await createClient();

@@ -18,10 +18,12 @@ export const REQUISITION_ITEMS = [
 ];
 
 /**
- * welfare: { src, stamp, name, date }            — Head of Student Welfare
- * kitchen: { src, stamp, name, date, note } | null — Kitchen Department (blank box until cleared)
+ * welfare:  { src, stamp, name, date }            — Head of Student Welfare
+ * director: { src, stamp, name, date } | null     — the Director, only on bookings
+ *           where the patron asked for the Director's approval
+ * kitchen:  { src, stamp, name, date, note } | null — Kitchen Department (blank box until cleared)
  */
-export default function RequisitionPage({ booking, masterList, requisition, welfare, kitchen }) {
+export default function RequisitionPage({ booking, masterList, requisition, welfare, director = null, kitchen }) {
   const items = REQUISITION_ITEMS.filter(([key]) => requisition?.[key]);
   const functionName = masterList?.function_name || booking?.function_name;
 
@@ -65,6 +67,9 @@ export default function RequisitionPage({ booking, masterList, requisition, welf
 
       <View style={styles.signatureGrid}>
         <SignatureBox src={welfare?.src} stamp={welfare?.stamp} role="Head of Student Welfare" name={welfare?.name} date={welfare?.date} />
+        {director ? (
+          <SignatureBox src={director.src} stamp={director.stamp} role="Director" name={director.name} date={director.date} />
+        ) : null}
         <SignatureBox
           src={kitchen?.src}
           stamp={kitchen?.stamp}

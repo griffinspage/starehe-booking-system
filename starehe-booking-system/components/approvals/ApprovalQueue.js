@@ -92,9 +92,13 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
   const [welfareNote, setWelfareNote] = useState(''); // Welfare's note to the patron on the requisition
   const [submitting, setSubmitting] = useState(null);
   const chooserRef = useRef(null);
-  // The Head of Student Welfare signs the requisition form as well.
+  // The Head of Student Welfare and the Director sign the requisition form as well.
   const requisitionChooserRef = useRef(null);
-  const signsRequisition = role === 'welfare_head';
+  const isDirector = role === 'director';
+  const signsRequisition = role === 'welfare_head' || isDirector;
+  // Functions that also need the Director: nothing goes to the patron or the
+  // kitchen until the Director (who signs last) has signed both forms.
+  const directorSignsLast = !isDirector && (item.chain || []).some((c) => c.role === 'director');
   // The Principal only signs (approves); there is no rejection at that stage.
   const canReject = role !== 'principal';
   // On functions that also need the Principal, the master list goes to the
@@ -174,6 +178,8 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
         // watcher reports the real outcome (and offers Retry if needed).
         notify.success('Final approval recorded', `“${item.functionName}” is fully approved and signed.`);
         watchDocuments({ bookingId: data.bookingId, kind: 'approved', functionName: item.functionName });
+      } else if (decision === 'approved' && data.toDirector && role !== 'director') {
+        notify.success('Approved and signed', 'Your signature is recorded. Once every approver has signed, it goes to the Director for the final signature.');
       } else if (data.requisitionSent) {
         notify.success(
           'Approved and signed',
@@ -298,7 +304,9 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                       <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink">
                         <LuListChecks className="h-4 w-4 text-navy-600" /> Sign the master list
                       </p>
-                      <p className="mb-3 text-xs text-ink-muted">Appears with the four Senior Masters&apos; signatures.</p>
+                      <p className="mb-3 text-xs text-ink-muted">
+                        {isDirector ? 'The final signature, with every other approver’s.' : 'Appears with the four Senior Masters’ signatures.'}
+                      </p>
                       <SignatureChooser ref={chooserRef} saved={saved} signatureHref={signatureHref} />
                       <div className="mt-3">
                         <StampButton stamp={saved?.stamp} stamped={stampMaster} onChange={setStampMaster} stampHref={signatureHref} />
@@ -309,12 +317,17 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                         <LuClipboardList className="h-4 w-4 text-navy-600" /> Sign the requisition form
                       </p>
                       <p className="mb-3 text-xs text-ink-muted">
-                        Only you sign it. It goes to the Kitchen Department, who sign it and send it to the patron.
+                        {isDirector
+                          ? 'Signed with the Head of Student Welfare. It then goes to the Kitchen Department, who sign it and send it to the patron.'
+                          : directorSignsLast
+                            ? 'The Director signs it after you; then it goes to the Kitchen Department, who sign it and send it to the patron.'
+                            : 'Only you sign it. It goes to the Kitchen Department, who sign it and send it to the patron.'}
                       </p>
                       <SignatureChooser ref={requisitionChooserRef} saved={saved} signatureHref={signatureHref} />
                       <div className="mt-3">
                         <StampButton stamp={saved?.stamp} stamped={stampRequisition} onChange={setStampRequisition} stampHref={signatureHref} />
                       </div>
+                      {!isDirector && (
                       <div className="mt-4">
                         <Textarea
                           id={`welfare-note-${item.approvalId}`}
@@ -329,6 +342,7 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
                           Printed on the requisition form. The kitchen sees it too. {welfareNote.length}/500
                         </p>
                       </div>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -343,10 +357,12 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
 
                 {signsRequisition && (
                   <p className="mt-3 text-xs text-ink-muted">
-                    {principalStillToSign
-                      ? 'Approving sends the requisition to the kitchen now. This function also needs the Principal: the signed master list goes to the patron once the Principal has signed too.'
-                      : 'Approving sends the signed master list to the patron and the requisition to the kitchen at the same time.'}{' '}
-                    The patron receives the requisition from the kitchen once they sign it. You can carry on working meanwhile.
+                    {directorSignsLast
+                      ? 'This function also needs the Director. Once every other approver has signed, the master list and the requisition go to the Director; the patron and the kitchen receive them after the Director signs.'
+                      : principalStillToSign
+                        ? 'Approving sends the requisition to the kitchen now. This function also needs the Principal: the signed master list goes to the patron once the Principal has signed too.'
+                        : 'Approving sends the signed master list to the patron and the requisition to the kitchen at the same time.'}{' '}
+                    {directorSignsLast ? '' : 'The patron receives the requisition from the kitchen once they sign it. '}You can carry on working meanwhile.
                   </p>
                 )}
 
@@ -383,8 +399,13 @@ function QueueCard({ item, role, expanded, onToggle, details, onFlag, flaggingId
   );
 }
 
-export default function ApprovalQueue({ stage }) {
-  const role = STAGE_TO_ROLE[stage];
+/**
+ * stage: approver portal segment (/approvals/<stage>), or pass role +
+ * signatureHref directly (the Director signs from the Director portal).
+ */
+export default function ApprovalQueue({ stage, role: roleProp, signatureHref: signatureHrefProp }) {
+  const role = roleProp || STAGE_TO_ROLE[stage];
+  const signatureLink = signatureHrefProp || `/approvals/${stage}/signature`;
   const [items, setItems] = useState([]);
   const [upstreamCount, setUpstreamCount] = useState(0);
   const [suspended, setSuspended] = useState([]);
@@ -535,7 +556,7 @@ export default function ApprovalQueue({ stage }) {
             <p className="text-xs text-ink-muted">
               {loading
                 ? 'Checking for requests…'
-                : `${items.length} awaiting your decision${upstreamCount ? ` · ${upstreamCount} still waiting for ${APPROVAL_MODE === 'parallel' ? 'the Senior Masters' : 'earlier approvers'}` : ''}`}
+                : `${items.length} awaiting your decision${upstreamCount ? ` · ${upstreamCount} still waiting for ${role === 'director' ? 'the other approvers' : APPROVAL_MODE === 'parallel' ? 'the Senior Masters' : 'earlier approvers'}` : ''}`}
             </p>
           </div>
         </div>
@@ -579,7 +600,7 @@ export default function ApprovalQueue({ stage }) {
           {upstreamCount > 0 && (
             <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-ink-faint">
               <LuClock className="h-3.5 w-3.5" /> {upstreamCount} request{upstreamCount === 1 ? ' is' : 's are'} still
-              waiting for {APPROVAL_MODE === 'parallel' ? 'the Senior Masters to sign' : 'earlier approvers'}.
+              waiting for {role === 'director' ? 'the other approvers to sign' : APPROVAL_MODE === 'parallel' ? 'the Senior Masters to sign' : 'earlier approvers'}.
             </p>
           )}
         </Card>
@@ -598,7 +619,7 @@ export default function ApprovalQueue({ stage }) {
               onFlag={(studentId, flagType) => setFlag(item.bookingId, studentId, flagType)}
               flaggingId={flaggingId}
               saved={saved}
-              signatureHref={`/approvals/${stage}/signature`}
+              signatureHref={signatureLink}
               onDecided={handleDecided}
               onStale={() => {
                 setExpandedId(null);

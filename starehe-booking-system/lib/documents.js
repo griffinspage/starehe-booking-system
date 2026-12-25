@@ -186,6 +186,22 @@ async function welfareRequisitionSigner(admin, bundle, names) {
   };
 }
 
+/**
+ * The Director's signature on the requisition — only on bookings where the
+ * patron asked for the Director's approval (null otherwise, so the box is
+ * left out). Falls back to the Director's master-list signature.
+ */
+async function directorRequisitionSigner(admin, bundle, names) {
+  const director = bundle.approvals.find((a) => a.approver_role === 'director');
+  if (!director) return null;
+  const signatureId = bundle.requisition?.director_signature_id || director.signature_id;
+  return {
+    ...(await signatureAssets(admin, signatureId)),
+    name: names.get(director.approver_id) || null,
+    date: director.decided_at || null,
+  };
+}
+
 async function kitchenSigner(admin, order) {
   if (!order || order.status !== 'cleared') return null;
   const [assets, names] = await Promise.all([signatureAssets(admin, order.signature_id), namesById(admin, [order.cleared_by])]);
@@ -230,6 +246,7 @@ export async function buildApprovedPdf(admin, bundle, { includeRequisition = tru
       stampSrc,
       signerNames,
       requisitionSigner: includeRequisition ? await welfareRequisitionSigner(admin, bundle, names) : null,
+      requisitionDirector: includeRequisition ? await directorRequisitionSigner(admin, bundle, names) : null,
       kitchen: null,
       includeRequisition,
       headerImage,
@@ -246,6 +263,7 @@ export async function buildRequisitionPdf(admin, bundle, order) {
       masterList: bundle.masterList,
       requisition: bundle.requisition,
       welfare: await welfareRequisitionSigner(admin, bundle, names),
+      director: await directorRequisitionSigner(admin, bundle, names),
       kitchen: await kitchenSigner(admin, order),
     })
   );
@@ -367,7 +385,9 @@ export async function dispatchToKitchen(admin, bundle) {
       message:
         `"${fn}"${masterList?.club_name ? ` (${masterList.club_name})` : ''}` +
         `${when ? ` on ${when}` : ''}${students ? ` · ${students} students` : ''}. ` +
-        'Approved by the Head of Student Welfare.',
+        (bundle.approvals.some((a) => a.approver_role === 'director')
+          ? 'Approved by the Head of Student Welfare and the Director.'
+          : 'Approved by the Head of Student Welfare.'),
     });
     if (kitchenUsers.length === 0) {
       return { ok: true, created, warning: 'there are no Kitchen Department accounts yet, so nobody was notified' };

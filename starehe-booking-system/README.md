@@ -12,7 +12,7 @@ approval workflow for the Student Welfare Office.
 | `club_patron` | Self sign-up | Book club functions, fill Master List + Requisition, track status, download the approved PDF |
 | `sm1`–`sm4`, `welfare_head` | Created by admin | Review, flag students, sign and approve/reject |
 | `principal` | Created by admin | Signs the master list only on functions where the patron asked for the Principal's approval (same level as Welfare); portal `/approvals/principal` |
-| `director` | Created by admin | Oversees every booking (not part of the chain), suspends/lifts bookings, suspends/reinstates clubs, booking reports by week/month/term/year |
+| `director` | Created by admin | Oversees every booking, signs last on functions where the patron asked for the Director's approval (`/director/approvals`), suspends/lifts bookings, suspends/reinstates clubs, booking reports by week/month/term/year |
 | `kitchen` | Created by admin | Kitchen Department: receives each approved requisition with the function details it needs (no student list), prepares, then clears and signs it |
 | `admin` | Created by admin | Users & roles, clubs, resources, returns/maintenance, inventory logs, reports |
 
@@ -70,6 +70,16 @@ resource of that type, creates an auto-approved booking, marks the resource
    sign-only (no rejection), and Welfare and the Principal follow no order
    between them. A kitchen-signed requisition reaches the patron even while
    the Principal is still to sign.
+   **Director (optional).** The patron also answers "Does this function need
+   the Director's approval?" (`bookings.needs_director`). If yes, a Director
+   approval row is added; the Director signs after every other approver on
+   the booking (SM1–SM4, Welfare and, if asked for, the Principal), signing
+   both the master list and the requisition (`requisitions.director_signature_id`,
+   server-written) with an optional stamp. Until then nothing goes to the
+   patron or the kitchen — Welfare's signature does not send the requisition
+   on. Once the Director signs, the master list goes to the patron and the
+   requisition to the kitchen. The Director signs from the Director portal
+   (Approvals, Signature & Stamp, Notifications) and may reject.
    Each approver has a portal (`/approvals/<stage>`): dashboard,
    queue, history, saved signature and notifications. The queue shows only
    submitted bookings this approver may sign now, as collapsed

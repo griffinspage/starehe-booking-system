@@ -166,7 +166,7 @@ export default function LandingPage() {
                                 )}
                               </span>
                             ))}
-                            <span className="text-[10.5px] text-white/50">+ Principal, when the patron asks</span>
+                            <span className="text-[10.5px] text-white/50">+ Principal and Director, when the patron asks</span>
                           </div>
                         )}
                       </div>

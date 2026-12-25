@@ -10,7 +10,7 @@ import { NextResponse } from 'next/server';
 import { documentsMessage, publicBooking } from '@/lib/publicMessages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireRole } from '@/lib/auth';
-import { ALL_APPROVER_ROLES } from '@/utils/approvalStages';
+import { ALL_APPROVER_ROLES, ROLE_LABELS } from '@/utils/approvalStages';
 
 const LIMIT = 500;
 
@@ -36,13 +36,18 @@ export async function GET() {
     const bookingIds = [...new Set((rows || []).map((r) => r.booking_id))];
     const approverIds = [...new Set((rows || []).map((r) => r.approver_id).filter(Boolean))];
 
-    // Welfare and the Principal see where the signed documents stand
-    const isWelfare = auth.role === 'welfare_head' || auth.role === 'principal';
+    // Welfare, the Principal and the Director see where the signed documents stand
+    const isWelfare = ['welfare_head', 'principal', 'director'].includes(auth.role);
     const approvedIds = isWelfare
       ? (rows || []).filter((r) => r.decision === 'approved').map((r) => r.booking_id)
       : [];
 
-    const [{ data: lists }, { data: people }, { data: kitchenRows }] = await Promise.all([
+    // Signed by me, but the booking is still waiting for other stages
+    const stillOpenIds = isWelfare
+      ? (rows || []).filter((r) => r.decision === 'approved' && r.bookings?.status === 'pending').map((r) => r.booking_id)
+      : [];
+
+    const [{ data: lists }, { data: people }, { data: kitchenRows }, { data: openRows }] = await Promise.all([
       bookingIds.length
         ? admin.from('master_lists').select('booking_id, club_name').in('booking_id', bookingIds)
         : Promise.resolve({ data: [] }),
@@ -52,7 +57,15 @@ export async function GET() {
       approvedIds.length
         ? admin.from('kitchen_orders').select('booking_id, status, cleared_at').in('booking_id', approvedIds)
         : Promise.resolve({ data: [] }),
+      stillOpenIds.length
+        ? admin.from('approvals').select('booking_id, approver_role').in('booking_id', stillOpenIds).eq('decision', 'pending')
+        : Promise.resolve({ data: [] }),
     ]);
+    const waitingFor = new Map();
+    for (const r of openRows || []) {
+      if (!waitingFor.has(r.booking_id)) waitingFor.set(r.booking_id, []);
+      waitingFor.get(r.booking_id).push(ROLE_LABELS[r.approver_role] || r.approver_role);
+    }
     // (kitchen_orders is missing before migration 05 — the query then returns no rows)
     const kitchenOf = new Map((kitchenRows || []).map((k) => [k.booking_id, k]));
 
@@ -80,8 +93,8 @@ export async function GET() {
                 error: documentsMessage('approved', r.bookings?.documents_status),
                 kitchen: kitchenOf.get(r.booking_id)?.status || null,
                 kitchenClearedAt: kitchenOf.get(r.booking_id)?.cleared_at || null,
-                // signed, but the Principal (asked for by the patron) hasn't yet
-                awaitingPrincipal: r.bookings?.status === 'pending',
+                // signed, but other stages (e.g. the Principal or Director) haven't yet
+                awaitingRoles: r.bookings?.status === 'pending' ? waitingFor.get(r.booking_id) || [] : [],
               }
             : null,
       })),

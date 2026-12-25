@@ -28,6 +28,7 @@ export default function ApprovedFunctionDocument({
   stampSrc = {},
   signerNames = {},
   requisitionSigner,
+  requisitionDirector = null,
   kitchen = null,
   includeRequisition = true,
   headerImage = null,
@@ -65,6 +66,7 @@ export default function ApprovedFunctionDocument({
           masterList={masterList}
           requisition={requisition}
           welfare={requisitionSigner}
+          director={requisitionDirector}
           kitchen={kitchen}
         />
       )}

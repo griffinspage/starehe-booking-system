@@ -12,8 +12,17 @@ export const APPROVAL_CHAIN = ['sm1', 'sm2', 'sm3', 'sm4', 'welfare_head'];
 // same level as the Head of Student Welfare.
 export const PRINCIPAL_ROLE = 'principal';
 
+// Optional stage: only on bookings where the patron asked for the
+// Director's approval (bookings.needs_director). The Director signs last,
+// after every other approver on the booking, and signs both the master
+// list and the requisition. Signs from the Director portal (/director/approvals).
+export const DIRECTOR_ROLE = 'director';
+
 // Every role that can hold an approval (for role checks and portals).
-export const ALL_APPROVER_ROLES = [...APPROVAL_CHAIN, PRINCIPAL_ROLE];
+export const ALL_APPROVER_ROLES = [...APPROVAL_CHAIN, PRINCIPAL_ROLE, DIRECTOR_ROLE];
+
+// Roles that sign the requisition form as well as the master list.
+export const REQUISITION_SIGNERS = ['welfare_head', DIRECTOR_ROLE];
 
 export const ROLE_LABELS = {
   sm1: 'Senior Master 1',
@@ -22,6 +31,7 @@ export const ROLE_LABELS = {
   sm4: 'Senior Master 4',
   welfare_head: 'Head of Student Welfare',
   principal: 'Principal',
+  director: 'Director',
 };
 
 export const ROLE_SHORT = {
@@ -31,9 +41,10 @@ export const ROLE_SHORT = {
   sm4: 'SM4',
   welfare_head: 'Welfare',
   principal: 'Principal',
+  director: 'Director',
 };
 
-export const ROLE_ORDER = { sm1: 1, sm2: 2, sm3: 3, sm4: 4, welfare_head: 5, principal: 6 };
+export const ROLE_ORDER = { sm1: 1, sm2: 2, sm3: 3, sm4: 4, welfare_head: 5, principal: 6, director: 7 };
 
 export const STAGE_TO_ROLE = {
   sm1: 'sm1',
@@ -63,8 +74,12 @@ export const FINAL_ROLE = 'welfare_head';
 // Sign after the four Senior Masters, side by side, in any order.
 export const FINAL_ROLES = [FINAL_ROLE, PRINCIPAL_ROLE];
 
-/** Roles that must have approved before `role` may sign. */
+/**
+ * Roles that must have approved before `role` may sign. Optional stages
+ * (the Principal) count only on bookings that have them — see canSign.
+ */
 export function prerequisitesFor(role) {
+  if (role === DIRECTOR_ROLE) return [...SENIOR_MASTERS, ...FINAL_ROLES]; // everyone else on the booking
   if (APPROVAL_MODE === 'sequential') {
     if (role === PRINCIPAL_ROLE) return [...SENIOR_MASTERS]; // same level as Welfare
     const i = APPROVAL_CHAIN.indexOf(role);
@@ -84,9 +99,15 @@ export function chainRoles(rows) {
   return roles.length ? roles : [...APPROVAL_CHAIN];
 }
 
-/** True when every prerequisite of `role` has approved. chain: [{ role, decision }] */
+/**
+ * True when every prerequisite of `role` has approved. chain: [{ role, decision }]
+ * A prerequisite that isn't a stage of this booking (the Principal, when not
+ * asked for) is skipped; the standard five always count.
+ */
 export function canSign(role, chain) {
-  return prerequisitesFor(role).every((r) => chain.find((c) => c.role === r)?.decision === 'approved');
+  return prerequisitesFor(role)
+    .filter((r) => APPROVAL_CHAIN.includes(r) || chain.some((c) => c.role === r))
+    .every((r) => chain.find((c) => c.role === r)?.decision === 'approved');
 }
 
 /** Roles that can act right now: still pending and with every prerequisite approved. */

@@ -17,7 +17,7 @@ import { APPROVED_PDF_NAME, buildApprovedPdf, loadBookingBundle, processApproved
 
 export async function POST(request) {
   try {
-    const auth = await requireRole(['welfare_head', 'principal', 'admin']);
+    const auth = await requireRole(['welfare_head', 'principal', 'director', 'admin']);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
     const { bookingId, sendEmail = false } = await request.json();

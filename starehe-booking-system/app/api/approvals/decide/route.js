@@ -9,12 +9,14 @@ export const maxDuration = 60;
 //   approvalId, decision ('approved' | 'rejected'), comment
 //   signatureSource ('saved' | 'drawn') + signature (PNG)      — master list
 //   requisitionSignatureSource + requisitionSignature (PNG)    — Head of
-//       Student Welfare only: they also sign the requisition form
+//       Student Welfare and the Director: they also sign the requisition form
 //   welfareNote (optional, ≤500)  — Welfare's note to the patron, printed on
 //       the requisition the patron receives from the Kitchen Department
 //
 // When the Head of Student Welfare signs, the requisition goes to the
-// Kitchen Department straight away (in the background).
+// Kitchen Department straight away (in the background) — unless the booking
+// also needs the Director, who signs last (master list and requisition);
+// then nothing goes to the patron or the kitchen until the Director signs.
 // When EVERY stage of the booking has signed — Welfare, plus the Principal
 // on bookings where the patron asked for the Principal's approval — the
 // booking is marked approved and the response returns immediately with
@@ -40,9 +42,12 @@ import {
   isMissingSchema,
 } from '@/lib/documents';
 import {
+  APPROVAL_CHAIN,
+  DIRECTOR_ROLE,
   FINAL_ROLE,
   FINAL_ROLES,
   PRINCIPAL_ROLE,
+  REQUISITION_SIGNERS,
   ROLE_LABELS,
   SENIOR_MASTERS,
   canSign,
@@ -92,8 +97,8 @@ export async function POST(request) {
       .single();
     if (approvalFetchError || !approval) return json({ error: 'Approval not found.' }, 404);
 
-    // The Head of Student Welfare also signs the requisition form.
-    const signsRequisition = approval.approver_role === FINAL_ROLE;
+    // The Head of Student Welfare and the Director also sign the requisition form.
+    const signsRequisition = REQUISITION_SIGNERS.includes(approval.approver_role);
     if (decision === 'approved' && signsRequisition && !requisitionChoice.present) {
       return json({ error: 'Sign the requisition form as well as the master list.' }, 400);
     }
@@ -155,9 +160,11 @@ export async function POST(request) {
         .in('approver_role', prereqs);
       if (priorError) throw priorError;
 
+      // Optional stages (the Principal) only count on bookings that have them.
       const missing = prereqs.filter((r) => {
         const p = (prior || []).find((x) => x.approver_role === r);
-        return !p || p.decision !== 'approved' || !p.signature_id;
+        if (!p) return APPROVAL_CHAIN.includes(r);
+        return p.decision !== 'approved' || !p.signature_id;
       });
       if (missing.length) {
         return json(
@@ -211,7 +218,14 @@ export async function POST(request) {
     if (updateError) throw updateError;
     if (!recorded?.length) return json({ error: 'This approval has just been decided by someone else.' }, 409);
 
-    if (requisitionSignatureId && requisitionRow?.id) {
+    if (requisitionSignatureId && requisitionRow?.id && approval.approver_role === DIRECTOR_ROLE) {
+      const { error: dirSigError } = await admin
+        .from('requisitions')
+        .update({ director_signature_id: requisitionSignatureId })
+        .eq('id', requisitionRow.id);
+      // Before migration 13 the PDF reuses the Director's master-list signature.
+      if (dirSigError && !isMissingSchema(dirSigError)) console.error('Director requisition signature link failed:', dirSigError);
+    } else if (requisitionSignatureId && requisitionRow?.id) {
       const linkRequisition = (fields) => admin.from('requisitions').update(fields).eq('id', requisitionRow.id);
       let { error: reqSigError } = await linkRequisition({ welfare_signature_id: requisitionSignatureId, welfare_note: welfareNote });
       // Before migration 09 there is no welfare_note column: save the signature alone.
@@ -320,7 +334,10 @@ export async function POST(request) {
     // The requisition follows its normal route to the kitchen now; the signed
     // master list waits for the Principal.
     const principalPending = chainNow.some((c) => c.role === PRINCIPAL_ROLE && c.decision === 'pending');
-    if (signsRequisition && principalPending) {
+    const needsDirector = chainNow.some((c) => c.role === DIRECTOR_ROLE);
+    // With the Director on the booking, the requisition waits for the Director.
+    const requisitionNow = approval.approver_role === FINAL_ROLE && principalPending && !needsDirector;
+    if (requisitionNow) {
       runInBackground(`requisition to kitchen for ${bookingId}`, () =>
         sendRequisitionToKitchen(bookingId, { actorId: user.id })
       );
@@ -355,15 +372,16 @@ export async function POST(request) {
 
       const notifications = [];
       if (booking.club_patron_id) {
-        const next = unlocked.length
+        const next = unlocked.includes(DIRECTOR_ROLE)
+          ? ' Every other approver has signed — it is now with the Director for the final signature.'
+          : unlocked.length
           ? ` Every Senior Master has signed — it is now with the ${listRoles(unlocked, ROLE_LABELS)}.`
           : stillWaiting.length
             ? ` Still waiting for ${listRoles(stillWaiting, ROLE_LABELS)}.`
             : '';
-        const requisitionLine =
-          signsRequisition && principalPending
-            ? ' Your requisition form has gone to the Kitchen Department. The signed master list will come once the Principal signs.'
-            : '';
+        const requisitionLine = requisitionNow
+          ? ' Your requisition form has gone to the Kitchen Department. The signed master list will come once the Principal signs.'
+          : '';
         notifications.push({
           user_id: booking.club_patron_id,
           booking_id: bookingId,
@@ -405,7 +423,7 @@ export async function POST(request) {
       console.error('Approval notifications failed:', error);
     }
 
-    return json({ status: 'approved', requisitionSent: signsRequisition && principalPending });
+    return json({ status: 'approved', requisitionSent: requisitionNow, toDirector: needsDirector });
   } catch (error) {
     console.error('Error processing approval decision:', error);
     return json({ error: 'The decision could not be saved. Please try again.' }, 500);

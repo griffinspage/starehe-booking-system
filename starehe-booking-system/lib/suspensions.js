@@ -93,7 +93,9 @@ export async function ownClubSuspension(supabase, patronId) {
 
 /** Ids of every approver account (SM1–SM4 and the Welfare Head). */
 export async function approverUserIds(admin) {
-  const { data, error } = await admin.from('users').select('id').in('role', ALL_APPROVER_ROLES);
+  // (not the Director, who makes these changes)
+  const roles = ALL_APPROVER_ROLES.filter((r) => r !== 'director');
+  const { data, error } = await admin.from('users').select('id').in('role', roles);
   if (error) throw error;
   return (data || []).map((u) => u.id);
 }
