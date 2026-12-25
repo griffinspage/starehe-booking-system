@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import notify from '@/lib/notify';
-import { LuArrowRight, LuChevronLeft, LuChevronRight, LuCalendarRange, LuOctagonPause } from 'react-icons/lu';
+import { LuArrowRight, LuChevronLeft, LuChevronRight, LuCalendarRange, LuOctagonPause, LuPenLine } from 'react-icons/lu';
 import StatCard from '@/components/ui/StatCard';
 import BrandLoader from '@/components/brand/BrandLoader';
 import BarChart from '@/components/director/BarChart';
@@ -54,9 +54,74 @@ function PanelLink({ href, children }) {
   );
 }
 
+/**
+ * Functions waiting for the Director's signature (patrons asked for the
+ * Director's approval and every other approver has signed). Shown at the top
+ * of the overview with a button that opens the approval requests.
+ */
+function ApprovalRequests({ requests }) {
+  if (!requests || requests.length === 0) return null;
+  const shown = requests.slice(0, 3);
+  const more = requests.length - shown.length;
+  return (
+    <section className="rounded-card border-2 border-clay/40 bg-butter-50 p-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-clay text-white">
+            <LuPenLine className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="font-display text-lg font-semibold text-night">
+              {requests.length} function{requests.length === 1 ? ' needs' : 's need'} your approval
+            </h2>
+            <p className="text-sm text-ink-muted">
+              Every other approver has signed. The patron and the kitchen receive the documents once you sign.
+            </p>
+          </div>
+        </div>
+        <Link href="/director/approvals" className="btn-primary shrink-0">
+          Open approval requests <LuArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+      <ul className="mt-4 divide-y divide-border rounded-lg border border-border bg-white">
+        {shown.map((r) => (
+          <li key={r.approvalId}>
+            <Link
+              href="/director/approvals"
+              className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-surface-muted"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-semibold text-ink">{r.functionName}</span>
+                <span className="block truncate text-xs text-ink-muted">
+                  {r.clubName} · {formatDate(r.functionDate)}
+                  {r.venue ? ` · ${r.venue}` : ''}
+                </span>
+              </span>
+              <LuArrowRight className="h-4 w-4 shrink-0 text-ink-faint" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="mt-2 text-xs text-ink-muted">and {more} more.</p>}
+    </section>
+  );
+}
+
 export default function DirectorOverview() {
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Requests waiting for the Director's own signature
+  const [requests, setRequests] = useState(() => peekCached('/api/approvals/queue')?.items || []);
+
+  useEffect(() => {
+    fetchCached('/api/approvals/queue')
+      .then(({ res, data }) => {
+        if (res.ok) setRequests(data.items || []);
+      })
+      .catch(() => {
+        /* the Approvals page still shows them */
+      });
+  }, []);
 
   const [kind, setKind] = useState('month');
   const [anchor, setAnchor] = useState(() => todayAtSchool());
@@ -152,7 +217,15 @@ export default function DirectorOverview() {
             {counts.suspendedBookings > 0 ? ` · ${counts.suspendedBookings} suspended by you` : ''}.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link href="/director/approvals" className="btn-secondary relative">
+            <LuPenLine className="h-4 w-4" /> Approval requests
+            {requests.length > 0 && (
+              <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-ember px-1.5 text-[11px] font-bold text-white">
+                {requests.length}
+              </span>
+            )}
+          </Link>
           <Link href="/director/clubs" className="btn-secondary">
             Clubs
           </Link>
@@ -161,6 +234,8 @@ export default function DirectorOverview() {
           </Link>
         </div>
       </div>
+
+      <ApprovalRequests requests={requests} />
 
       {/* Right now */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
